@@ -164,6 +164,9 @@ pub struct GrenadeRec {
     pub detonate_pos: Option<Pos>,
     /// Effect end (smoke dissipated, fire extinguished).
     pub effect_end_tick: Option<u32>,
+    /// Smoke: horizontal half-extent of the simulated volume (u), after it was
+    /// shaped by the level geometry.
+    pub radius: Option<f32>,
     /// Flight path sampled with the track: `[tick, x, y, z]`, positions
     /// rounded to the game unit.
     pub path: Vec<[i32; 4]>,

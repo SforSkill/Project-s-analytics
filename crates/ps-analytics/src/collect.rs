@@ -353,6 +353,7 @@ impl Collector {
                     detonate_tick: None,
                     detonate_pos: None,
                     effect_end_tick: None,
+                    radius: None,
                     path: Vec::new(),
                 });
                 self.live_grenades.retain(|(g, _)| g != id);
@@ -378,7 +379,9 @@ impl Collector {
                     && let Some(&(_, idx)) = self.smokes.last()
                 {
                     let end = (s.end * sim.rate.0 as f64).round() as u32;
-                    self.log.grenades[idx].effect_end_tick = Some(end);
+                    let g = &mut self.log.grenades[idx];
+                    g.effect_end_tick = Some(end);
+                    g.radius = Some(s.dims.x.max(s.dims.z) as f32 * s.voxel / 2.0);
                 }
             }
             GameEvent::FireStarted { id } => {
