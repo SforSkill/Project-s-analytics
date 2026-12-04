@@ -1085,7 +1085,8 @@ fn build() -> Vec<Metric> {
         time_share("movement.run_share", "Temps en course", "Time running", |c| Comp::ratio(c.detail.time.run, c.detail.time.alive)),
         time_share("movement.crouch_share", "Temps accroupi", "Time crouched", |c| Comp::ratio(c.detail.time.crouch, c.detail.time.alive)),
         time_share("movement.air_share", "Temps en l'air", "Time airborne", |c| Comp::ratio(c.detail.time.air, c.detail.time.alive)),
-        time_share("movement.blind_share", "Temps aveuglé", "Time blinded", |c| Comp::ratio(c.detail.time.blind, c.detail.time.alive)),
+        time_share("movement.blind_share", "Temps aveuglé", "Time blinded", |c| Comp::ratio(c.detail.time.blind, c.detail.time.alive)).params(&["blind_alpha = 0.5"]),
+        time_share("movement.white_share", "Temps écran blanc", "Time fully white", |c| Comp::ratio(c.detail.time.white, c.detail.time.alive)).params(&["white_alpha = 0.95"]),
         // ── Kill context ───────────────────────────────────────────────
         kill_share(Metric::new("kills.through_smoke_share", C::Kills, "context", Derived, Proportion, Neutral).name("Kills à travers une smoke", "Kills through smoke").desc("Kills dont la ligne œil-victime traverse une smoke active.", "Kills whose eye-to-victim line crosses an active smoke.").formula("kills through smoke / Σ kills"), |c| r(c.detail.kills.through_smoke, c.stats.kills)),
         kill_share(Metric::new("kills.while_blind_share", C::Kills, "context", Derived, Proportion, Neutral).name("Kills en étant aveuglé", "Kills while blind").desc("Kills avec l'opacité de flash du tueur au-dessus de 0,5.", "Kills with the killer's flash opacity above 0.5.").formula("kills while blind / Σ kills").params(&["blind_alpha = 0.5"]), |c| r(c.detail.kills.while_blind, c.stats.kills)),
@@ -1204,6 +1205,17 @@ fn build() -> Vec<Metric> {
             .dims(&[Dim::Buy])
             .sample("rounds", 50)
             .params(&["eco < helmet + armor", "full ≥ rifle + helmet + armor"]),
+        Metric::new("economy.kpr_by_buy", C::Economy, "buys", Derived, PerRound, HigherIsBetter)
+            .name("Kills par round selon l'achat", "Kills per round by buy")
+            .desc("Kills par round selon le type d'achat du joueur.", "Kills per round by the player's buy type.")
+            .formula("Σ kills in buy type / rounds of buy type")
+            .ratio(|c| {
+                let e = &c.detail.economy;
+                Comp::ratio((e.eco.kills + e.force.kills + e.full.kills) as f64, (e.eco.rounds + e.force.rounds + e.full.rounds) as f64)
+                    .with(Dim::Buy, buys(c, |l| [l.kills as f64, l.rounds as f64]))
+            })
+            .dims(&[Dim::Buy])
+            .sample("rounds", 50),
         Metric::new("economy.adr_by_buy", C::Economy, "buys", Derived, PerRound, HigherIsBetter)
             .name("ADR par type d'achat", "ADR by buy")
             .desc("Dégâts par round selon le type d'achat du joueur.", "Damage per round by the player's buy type.")

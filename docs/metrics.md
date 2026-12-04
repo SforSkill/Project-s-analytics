@@ -2,7 +2,7 @@
 
 Fichier généré par `tests/registry.rs` depuis `crates/ps-analytics/src/registry.rs` : ne pas modifier à la main (`UPDATE_DOCS=1 cargo test --release --test registry`).
 
-Catalogue v1, analyse v3. **168** métriques déclarées : **80** testées, **11** expérimentales, **0** en attente de données, **77** prévues (non calculées).
+Catalogue v1, analyse v3. **170** métriques déclarées : **82** testées, **11** expérimentales, **0** en attente de données, **77** prévues (non calculées).
 
 ## Lire ce registre
 
@@ -132,7 +132,8 @@ Catalogue v1, analyse v3. **168** métriques déclarées : **80** testées, **11
 | `movement.run_share` | Temps en course | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | still_speed = 10 u/s |
 | `movement.crouch_share` | Temps accroupi | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | still_speed = 10 u/s |
 | `movement.air_share` | Temps en l'air | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | still_speed = 10 u/s |
-| `movement.blind_share` | Temps aveuglé | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | still_speed = 10 u/s |
+| `movement.blind_share` | Temps aveuglé | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | blind_alpha = 0.5 |
+| `movement.white_share` | Temps écran blanc | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | white_alpha = 0.95 |
 | `movement.counter_strafe_timing` | Timing du contre-strafe | derived | planned | milliseconds | — | — | — | aim_trajectory |
 | `movement.peek_exposure` | Exposition au peek | derived | planned | milliseconds | — | — | — | visibility_engine |
 | `movement.path_efficiency` | Efficacité des trajets | contextual | planned | proportion | — | — | — | navmesh |
@@ -244,6 +245,7 @@ Catalogue v1, analyse v3. **168** métriques déclarées : **80** testées, **11
 | `economy.damage_per_1000` | Dégâts pour 1 000 crédits | derived | tested | ratio | ratio | `Σ damage / (Σ equipment value / 1000)` | rounds (50) | — |
 | `economy.value_ratio` | Valeur tuée / perdue | derived | tested | ratio | ratio | `Σ value killed / Σ value lost` | deaths (30) | — |
 | `economy.buy_share` | Types d'achat | contextual | tested | proportion | ratio | `rounds of buy type / Σ rounds` | rounds (50) | eco < helmet + armor ; full ≥ rifle + helmet + armor |
+| `economy.kpr_by_buy` | Kills par round selon l'achat | derived | tested | per_round | ratio | `Σ kills in buy type / rounds of buy type` | rounds (50) | — |
 | `economy.adr_by_buy` | ADR par type d'achat | derived | tested | per_round | ratio | `Σ damage in buy type / rounds of buy type` | rounds (50) | — |
 | `economy.purchase_decision_quality` | Qualité des achats | counterfactual | planned | score | — | — | — | round_model, human_data |
 | `economy.upset_rate` | Victoires à désavantage économique | probabilistic | planned | proportion | — | — | — | round_model |
