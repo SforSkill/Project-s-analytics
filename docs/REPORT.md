@@ -12,7 +12,7 @@
 - **Non livré** :
   - comptes, Elo, équipes et esport : Project-s-core n'existe pas ;
   - viewer 3D, coach, académie et méta ;
-  - benchmark concurrentiel détaillé.
+  - benchmark concurrentiel approfondi : une première version, à partir de sources publiques, est dans [competitive-benchmark.md](competitive-benchmark.md).
 - **Rien n'est mergé.** Quatre PR sont ouvertes, avec une CI verte sur chacune.
 
 ## 2. Pull requests et ordre de merge
@@ -92,12 +92,12 @@ Une écriture disque sur un thread dédié a été prototypée et mesurée : moy
 | Page méta (armes, cartes, économie) | Agrégats impossibles sans matchs réels | Volume de matchs humains |
 | Vue « ce que le joueur pouvait voir » | `Sim::visible` le permet, non implémenté | |
 | Calibrage du S-Rating, composante « probabilité de victoire du round » | Il faut des données réelles | Matchs humains |
-| Benchmark concurrentiel détaillé (Leetify, CStonx, etc.) | Pas fait dans cette session | Sources publiques à citer |
+| Benchmark concurrentiel approfondi | Première version faite à partir de sources publiques ([competitive-benchmark.md](competitive-benchmark.md)) ; CStonx non identifié, aucun produit essayé avec un compte | Comptes d'essai |
 | Transfert des replays vers le stockage objet, worker d'analyse | Infrastructure non créée | Core / infra |
 
 ## 6. Grille comparative honnête
 
-Comparaison avec ce qu'offrent les plateformes d'analyse de jeux tactiques. La colonne de droite décrit **Project S aujourd'hui**, pas une ambition. Les fonctionnalités concurrentes sont indiquées à titre général ; elles n'ont pas été vérifiées en détail pendant cette session (voir §5).
+Comparaison avec ce qu'offrent les plateformes d'analyse de jeux tactiques. La colonne de droite décrit **Project S aujourd'hui**, pas une ambition. Les fonctionnalités concurrentes sont indiquées à titre général ; elles sont détaillées, avec leurs sources, dans [competitive-benchmark.md](competitive-benchmark.md).
 
 | Capacité | Plateformes établies (général) | Project S aujourd'hui |
 |---|---|---|
