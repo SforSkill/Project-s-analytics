@@ -13,6 +13,7 @@ serveur (128 Hz) ──► .psrp (entrées, ~19 Ko pour 28 rounds de bots)
                                     <match_id>/shots.json   tirs (heatmaps, aim)
                                     <match_id>/damage.json  dégâts
                                     <match_id>/sightings.json  apparitions d'ennemis (placement du viseur)
+                                    <match_id>/whatif.json  retries contrefactuels des morts d'humains (docs/whatif.md)
 ```
 
 ## Crates

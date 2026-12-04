@@ -17,7 +17,9 @@
 //!   experiments A/B, ABBA, bootstrap, permutation and Bayesian
 //!   ([`experiment`]), Player DNA ([`dna`]), roles ([`role`]), skill tree
 //!   ([`skills`]), generated training ([`drills`]), data quality and lineage
-//!   ([`quality`]).
+//!   ([`quality`]);
+//! - counterfactual retries of human deaths on the replay branching of the
+//!   simulation ([`whatif`]).
 //!
 //! The library does no file or network I/O: the `ps-analyze` CLI does.
 
@@ -39,5 +41,6 @@ pub mod skills;
 pub mod stats;
 pub mod validate;
 pub mod webreplay;
+pub mod whatif;
 
 pub use analyze::{Analysis, AnalyzeError, MatchDocument, Options, analyze, match_id};

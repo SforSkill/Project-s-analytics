@@ -17,11 +17,11 @@ ps-analytics = { path = "crates/ps-analytics" }
 # v0.2.0-alpha.3): a replay is re-simulated, so the versions must match.
 ps-types = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.1" }
 ps-replay = { git = "https://github.com/SforSkill/Project-s-protocol", tag = "v0.1.1" }
-ps-sim-core = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.3.1" }
-ps-weapons = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.3.1" }
-ps-rules = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.3.1" }
-ps-sim = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.3.1" }
-ps-sim-net = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.3.1" }
+ps-sim-core = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.4.0" }
+ps-weapons = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.4.0" }
+ps-rules = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.4.0" }
+ps-sim = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.4.0" }
+ps-sim-net = { git = "https://github.com/SforSkill/Project-s-simulation", tag = "v0.4.0" }
 
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
