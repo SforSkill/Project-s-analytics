@@ -18,12 +18,12 @@ en-tête (24 o) : "PSWR" | u16 version=1 | u16 every | u16 tick_rate | u16 playe
 
 ## Fréquence et fidélité (mesurées)
 
-`every = 4` (32 Hz à 128 ticks/s). Erreur de l'interpolation linéaire par rapport à la position réelle à chaque tick, sur le match de référence `de_foundry-s7` (961 566 points, joueurs vivants, téléportations exclues) :
+`every = 4` (32 Hz à 128 ticks/s). Erreur de l'interpolation linéaire par rapport à la position réelle à chaque tick, sur le match de référence `de_foundry-s7` (1 087 773 points, joueurs vivants, téléportations exclues) :
 
 | p50 | p99 | max |
 |---|---|---|
-| 0,000 u | 0,186 u | 14,3 u (chutes) |
+| 0,000 u | 0,181 u | 12,1 u (chutes) |
 
 Tolérances vérifiées par `track_interpolation_error` : p99 < 2 u, max < 16 u. Une largeur de joueur fait 32 u.
 
-Taille : 14 o × 10 joueurs × 32 Hz ≈ 4,4 Ko/s brut, ~0,8 Ko/s après gzip (nginx). Match de 22 rounds : 5,9 Mo bruts, 1,09 Mo gzip.
+Taille : 14 o × 10 joueurs × 32 Hz ≈ 4,4 Ko/s brut, ~0,8 Ko/s après gzip (nginx). Match de 28 rounds : 6,7 Mo bruts, 1,17 Mo gzip.

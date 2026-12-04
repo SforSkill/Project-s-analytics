@@ -31,7 +31,8 @@ Conséquences :
 Le serveur continue d'enregistrer les entrées ; l'analyse, faite avec **la même version** de la simulation et des données, produit une piste d'états échantillonnés (`PSWR`) et un journal d'événements (`match.json`). Ces sorties sont autonomes : un match analysé reste lisible après une mise à jour du jeu, sans re-simuler.
 
 Politique de compatibilité :
-- `ps-analytics` dépend de Project-s-simulation au tag utilisé par le jeu livré (aujourd'hui v0.3.0, client 0.1.0-alpha.8, contenu v0.5.0).
+- `ps-analytics` dépend de Project-s-simulation **avec calcul déterministe entre plateformes** (`ps_types::DetMath`, branches `fix/deterministic-math` de Project-s-protocol et Project-s-simulation, épinglées par révision en attendant leur version), contenu v0.5.0.
+- **Constat mesuré** : avec la simulation v0.3.0 (celle du client 0.1.0-alpha.8 et du serveur), les mêmes replays donnent des matchs différents selon la machine qui les re-simule (CI ubuntu-22.04/glibc 2.35 contre glibc 2.43 en local : temps forts, statistiques et trajectoires diffèrent, l’erreur de la piste dépasse 37 unités). Cause : `sin`, `cos`, `exp`, `powf`… appellent la libm de l'hôte, dont les derniers bits varient. Conséquence : un replay enregistré par le jeu actuel ne peut être analysé fidèlement que sur une machine à la libm identique à celle qui l'a enregistré. Avec DetMath (crate `libm`, Rust pur), les références enregistrées en local passent à l'identique sur la CI.
 - L'analyse refuse un replay dont l'empreinte des données diffère (`AnalyzeError::Fingerprint`) : pas de résultat faux silencieux.
 - À chaque changement de version de la simulation, les replays en attente doivent être analysés par un binaire `ps-analyze` de l'ancienne version (on conserve un binaire par version de simulation ; à automatiser dans le worker).
 - Les sorties portent `analysis_version`, `game_version`, `data_fingerprint`.
@@ -57,8 +58,8 @@ Fiabilité :
 
 ## 4. Stockage (proposition, à valider avec le Core)
 
-- Replays `.psrp` : stockage objet compatible S3, compressés zstd (mesure : 52,7 Mo bruts → 12,3 Mo pour 10 joueurs pendant 22 min).
-- Sorties d'analyse : stockage objet ou disque servi par nginx avec compression ; ~1,1 Mo gzip par match de 22 rounds.
+- Replays `.psrp` : stockage objet compatible S3, compressés zstd (mesure : 60,2 Mo bruts → 13,3 Mo pour 10 joueurs pendant 25 min).
+- Sorties d'analyse : stockage objet ou disque servi par nginx avec compression ; ~1,3 Mo gzip par match de 28 rounds.
 - Agrégats (profils, méta) : PostgreSQL du Core, alimenté depuis `match.json`. ClickHouse seulement si les volumes le justifient.
 
 ## 5. Ce que l'analyse ne fait pas (encore)

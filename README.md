@@ -5,7 +5,7 @@ Analyse des matchs de Project S, hors du serveur de jeu : statistiques, S-Rating
 Le serveur enregistre déjà les **entrées** de chaque match (`.psrp`, `ps_sim_net::record`) et la simulation est déterministe. Ce dépôt **re-simule** ces entrées après le match et récupère chaque événement et chaque état autoritaire, tick par tick, sans rien ajouter à la boucle 128 Hz du serveur.
 
 ```text
-serveur (128 Hz) ──► .psrp (entrées, ~17 Ko pour 22 rounds de bots)
+serveur (128 Hz) ──► .psrp (entrées, ~19 Ko pour 28 rounds de bots)
                          │  après le match
                          ▼
              ps-analyze analyze ──► <match_id>/match.json   statistiques, rounds, kills, highlights, validation
