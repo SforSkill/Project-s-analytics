@@ -27,4 +27,4 @@ Estimation de stockage par match compétitif de ~22 min à 10 joueurs : ~12 Mo d
 
 L'analyse n'ajoute **rien** à la boucle du serveur : elle n'utilise que le `.psrp` déjà écrit. Pendant `record-bots` (même code de simulation que le serveur, 10 bots), le pas de simulation le plus lent observé est de 4,4 ms, 10,2 ms, 3,1 ms selon les exécutions, sur cette machine partagée : au-dessus du budget de 7,81 ms (128 Hz) dans un cas sur trois. Il s'agit d'un maximum ponctuel, pas d'une moyenne, mesuré hors du serveur ; à confirmer avec les métriques du serveur (`/metrics`) avant toute conclusion.
 
-Non mesuré : le coût de `recorder.step()` dans le tick du serveur (voir [architecture.md](architecture.md#6-point-dattention-relevé-sur-le-serveur)).
+Coût de `recorder.step()` dans le tick du serveur, 10 joueurs : moyenne 2,1–4,2 µs selon le banc (0,03–0,05 % du budget de 7,81 ms), p99 13–48 µs, pics ponctuels de 0,9–1,8 ms également présents avec une écriture sur thread dédié ; détails et décision dans [architecture.md](architecture.md#6-coût-de-lenregistrement-dans-le-tick-du-serveur-mesuré).

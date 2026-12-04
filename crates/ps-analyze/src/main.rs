@@ -185,6 +185,9 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
         }
         None => None,
     };
+    // Time of each `Recorder::step` of the human-equivalent stream: what the
+    // game server pays per tick to record (encoding + buffered write).
+    let mut step_times: Vec<f64> = Vec::new();
     let mut bot_cmds: Vec<Option<UserCmd>> = (0..ps_sim_core::MAX_PLAYERS).map(|_| None).collect();
     let limit = (minutes * 60.0 * sim.rate.0 as f64) as u32;
     let t = Instant::now();
@@ -205,7 +208,9 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
                     .filter(|p| p.last_cmd_tick == t)
                     .map(|p| p.last_cmd.clone());
             }
+            let w = Instant::now();
             h.step(t, &bot_cmds).map_err(|e| e.to_string())?;
+            step_times.push(w.elapsed().as_secs_f64());
         }
     }
     if let Some(mut h) = human {
@@ -214,6 +219,17 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
             "human-equivalent replay: {} frames, {} KB",
             h.frames(),
             h.bytes() / 1024
+        );
+        step_times.sort_by(f64::total_cmp);
+        let q = |x: f64| step_times[((step_times.len() - 1) as f64 * x) as usize] * 1e6;
+        let mean = step_times.iter().sum::<f64>() / step_times.len().max(1) as f64 * 1e6;
+        eprintln!(
+            "Recorder::step: mean {mean:.1} µs, p50 {:.1} µs, p99 {:.1} µs, p99.9 {:.1} µs, max {:.1} µs over {} ticks",
+            q(0.5),
+            q(0.99),
+            q(0.999),
+            q(1.0),
+            step_times.len()
         );
     }
     rec.finish(sim.tick).map_err(|e| e.to_string())?;

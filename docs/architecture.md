@@ -67,6 +67,8 @@ Fiabilité :
 - Pas de vue « informations accessibles au joueur » : `Sim::visible` permet de la calculer ; non implémentée dans cette version.
 - Statistiques non disponibles faute d'événement : voir [data-matrix.md](data-matrix.md#événements-manquants).
 
-## 6. Point d'attention relevé sur le serveur
+## 6. Coût de l'enregistrement dans le tick du serveur (mesuré)
 
-Dans `Project-s-server/crates/ps-server/src/server.rs`, `recorder.step()` (encodage postcard + `BufWriter` de 8 Kio) s'exécute dans le thread du tick, **avant** le début de la mesure `t0` du tick : son coût n'apparaît donc pas dans les statistiques de tick. Avec 10 joueurs humains, ~307 octets par tick sont écrits, soit un appel système `write` tous les ~27 ticks. Recommandation : mesurer ce coût, puis déplacer l'écriture vers un thread dédié alimenté par une file bornée (pertes comptées dans l'en-tête de fin), sans changer le format.
+Dans `Project-s-server/crates/ps-server/src/server.rs`, `recorder.step()` (encodage postcard + `BufWriter<File>` de 8 Kio) s'exécute dans le thread du tick, avant le début de la mesure `t0` : son coût n'apparaît pas dans les statistiques de tick du serveur.
+
+Mesure (VPS 4 vCPU partagé, 10 joueurs, 171 941 ticks, fichier réel, deux exécutions) : moyenne 2,1 µs, p99 13–14 µs, p99,9 25–29 µs, max 0,9–1,4 ms, 20–21 pas au-dessus de 100 µs. Une variante qui confie l'écriture disque à un thread dédié (file bornée, échec au lieu de bloquer) a été prototypée et mesurée dans les mêmes conditions : moyenne 2,5 µs, p99 9,4–9,6 µs, max 2,3–2,4 ms, 12–16 pas au-dessus de 100 µs. Les pics de l'ordre de la milliseconde existent dans les deux cas (bruit d'ordonnancement de la machine, pas l'écriture disque) : **gain non démontré, la variante n'a pas été intégrée**. À remesurer sur la machine de production avant d'y revenir.
