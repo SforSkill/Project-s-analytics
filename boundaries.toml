@@ -4,7 +4,8 @@
 forbid = ["bevy*", "wgpu*", "winit", "egui*", "ps-engine*", "ps-netclient", "ps-client", "tokio", "reqwest", "sqlx*", "postgres*", "diesel*"]
 
 [rules."ps-analytics"]
-internal = ["ps-replay", "ps-sim-core", "ps-weapons", "ps-rules", "ps-sim", "ps-sim-net"]
+# ps-types: DetMath (atan2 for the angular error), the same deterministic math as the simulation.
+internal = ["ps-types", "ps-replay", "ps-sim-core", "ps-weapons", "ps-rules", "ps-sim", "ps-sim-net"]
 
 [rules."ps-analyze"]
 internal = ["ps-analytics", "ps-sim-core", "ps-rules", "ps-sim", "ps-sim-net"]
