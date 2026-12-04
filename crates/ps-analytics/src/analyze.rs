@@ -3,10 +3,14 @@
 use crate::coach::{Coaching, coaching};
 use crate::collect::{Collector, mode_name};
 use crate::detail::{Detail, detail};
+use crate::dna::{Dna, DnaCounts, dna};
+use crate::drills::{Session, session};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
+use crate::quality::{Lineage, Quality, lineage, quality};
 use crate::rating::{Rating, rating};
 use crate::registry::{Comp, Ctx, components};
+use crate::role::{RoleCounts, Roles, infer};
 use crate::stats::{PlayerStats, player_stats};
 use crate::validate::{Validation, validate};
 use crate::webreplay::{Chunk, chunks};
@@ -61,6 +65,20 @@ pub struct PlayerEntry {
     pub metrics: BTreeMap<String, Comp>,
     /// Per-observation values behind the median metrics, keyed by metric id.
     pub samples: BTreeMap<String, Vec<f32>>,
+    /// Roles inside the player's squad (`role`); absent before this field
+    /// existed. Thresholds not calibrated: shown as such.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Roles>,
+    /// Player DNA of this match (`dna`). One match has no population: the
+    /// percentiles are `None`; the website ranks summed counts instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dna: Option<Dna>,
+    /// Counts behind the DNA, summed by the website over matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dna_counts: Option<DnaCounts>,
+    /// Training drills generated from the coach tips (`drills`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drills: Option<Session>,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -81,6 +99,12 @@ pub struct MatchDocument {
     pub replay: Vec<ReplayChunkRef>,
     pub track_every: u32,
     pub final_state_hash: String,
+    /// What this analysis may be used for (`quality`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Quality>,
+    /// Inputs and module versions that produced it (`quality::lineage`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<Lineage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -212,6 +236,8 @@ pub fn analyze(
     let stats = player_stats(&log);
     let coach = coaching(&log, &stats);
     let details = detail(&log, &stats, &prices);
+    let roles = squad_roles(&log.players, &stats);
+    let no_population = BTreeMap::new();
     let players = log
         .players
         .iter()
@@ -219,7 +245,8 @@ pub fn analyze(
         .zip(stats)
         .zip(coach)
         .zip(details)
-        .map(|(((info, stats), coach), detail)| {
+        .zip(roles)
+        .map(|((((info, stats), coach), detail), role)| {
             let rating = rating(&stats);
             let won = winner_squad.map(|w| w == info.squad);
             let (metrics, samples) = components(&Ctx {
@@ -229,8 +256,15 @@ pub fn analyze(
                 rating: rating.as_ref().map(|r| r.value),
                 won,
             });
+            let counts = DnaCounts::from_stats(&stats);
+            let player_dna = dna(&counts, &no_population);
+            let drills = session(coach.as_ref(), Some(&player_dna));
             PlayerEntry {
                 rating,
+                role,
+                dna: Some(player_dna),
+                dna_counts: Some(counts),
+                drills: Some(drills),
                 coach,
                 detail,
                 info,
@@ -250,7 +284,7 @@ pub fn analyze(
             bytes: c.bytes.len(),
         })
         .collect();
-    let document = MatchDocument {
+    let mut document = MatchDocument {
         meta,
         players,
         rounds: log.rounds.clone(),
@@ -265,7 +299,11 @@ pub fn analyze(
         replay: replay_refs,
         track_every: log.track.every,
         final_state_hash: format!("{final_hash:016x}"),
+        quality: None,
+        lineage: None,
     };
+    document.quality = Some(quality(&document));
+    document.lineage = Some(lineage(&document));
     Ok(Analysis {
         shots: log.shots.clone(),
         damages: log.damages.clone(),
@@ -274,4 +312,25 @@ pub fn analyze(
         log,
         chunks,
     })
+}
+
+/// Roles of every player, inferred inside their squad.
+fn squad_roles(players: &[PlayerInfo], stats: &[PlayerStats]) -> Vec<Option<Roles>> {
+    let mut out: Vec<Option<Roles>> = vec![None; players.len()];
+    let mut squads: Vec<u8> = players.iter().map(|p| p.squad).collect();
+    squads.sort_unstable();
+    squads.dedup();
+    for squad in squads {
+        let members: Vec<usize> = (0..players.len())
+            .filter(|&i| players[i].squad == squad)
+            .collect();
+        let counts: Vec<RoleCounts> = members
+            .iter()
+            .map(|&i| RoleCounts::from_stats(&stats[i]))
+            .collect();
+        for (&i, r) in members.iter().zip(infer(&counts)) {
+            out[i] = Some(r);
+        }
+    }
+    out
 }

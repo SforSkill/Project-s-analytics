@@ -3,7 +3,7 @@
 //! ```text
 //! ps-analyze analyze  <replay.psrp> --out DIR [--data DIR] [--every N]
 //! ps-analyze validate <replay.psrp> [--data DIR]
-//! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR]
+//! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR] [--as-humans FILE]
 //! ps-analyze catalog [--out FILE]
 //! ```
 //! `--data` defaults to `PS_CONTENT_DIR`, then to a `Project-s-content`
@@ -77,7 +77,7 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
     let data = data(args)?;
     let t = Instant::now();
     let a = analyze(
-        data,
+        data.clone(),
         &bytes,
         Options {
             sample_every: args.num("every", 4)?,
@@ -116,6 +116,17 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         write(&dir.join("damage.json"), &damages)?;
         let sightings = serde_json::to_vec(&a.sightings).map_err(|e| e.to_string())?;
         write(&dir.join("sightings.json"), &sightings)?;
+        // Counterfactual retries of the human deaths (`whatif`): a second,
+        // shorter pass on the replay. Bots-only matches have none.
+        let w = ps_analytics::whatif::retries(data.clone(), &bytes, &a.log.players, &doc.kills)?;
+        eprintln!(
+            "  whatif: {} retries ({} bot deaths skipped, {} past the limit)",
+            w.retries.len(),
+            w.skipped_bots,
+            w.skipped_limit
+        );
+        let whatif = serde_json::to_vec(&w).map_err(|e| e.to_string())?;
+        write(&dir.join("whatif.json"), &whatif)?;
         // The registry that defines the metrics of this output, beside the
         // match directories: the website reads it with the matches.
         write(&Path::new(out).join("catalog.json"), &catalog_json()?)?;
@@ -183,6 +194,19 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
     let mut rec =
         Recorder::new(std::io::BufWriter::new(file), &header).map_err(|e| e.to_string())?;
     let mut cmds: Vec<Option<UserCmd>> = (0..ps_sim_core::MAX_PLAYERS).map(|_| None).collect();
+    // `--as-humans FILE`: the same match recorded as if every bot were a
+    // human player (joins as humans, the commands the bots produced written
+    // every tick). Analysable: its players can be retried (`whatif`), which
+    // bots cannot. Development data, like every bot match.
+    let mut as_humans = match args.get("as-humans") {
+        Some(path) => {
+            let mut h = header.clone();
+            h.game_version = format!("bots-as-humans/{}", env!("CARGO_PKG_VERSION"));
+            let f = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
+            Some(Recorder::new(std::io::BufWriter::new(f), &h).map_err(|e| e.to_string())?)
+        }
+        None => None,
+    };
     for i in 0..bots {
         let input = SimInput::Join {
             slot: i,
@@ -192,9 +216,23 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
         };
         apply(&mut sim, &input)?;
         rec.input(sim.tick, input);
+        if let Some(h) = &mut as_humans {
+            h.input(
+                sim.tick,
+                SimInput::Join {
+                    slot: i,
+                    name: format!("Joueur {}", i + 1),
+                    bot: false,
+                    team: None,
+                },
+            );
+        }
     }
     apply(&mut sim, &SimInput::ForceStart)?;
     rec.input(sim.tick, SimInput::ForceStart);
+    if let Some(h) = &mut as_humans {
+        h.input(sim.tick, SimInput::ForceStart);
+    }
     // Size measurement: the same match written as if every bot were a human
     // (the commands the bots really produced, recorded every tick). Never
     // analysable as is: bots would replay twice.
@@ -218,7 +256,7 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
         sim.step(&mut cmds);
         step_max = step_max.max(s.elapsed().as_secs_f64());
         sim.drain();
-        if let Some(h) = &mut human {
+        if human.is_some() || as_humans.is_some() {
             let t = sim.tick - 1;
             for (i, c) in bot_cmds.iter_mut().enumerate() {
                 *c = sim
@@ -228,10 +266,23 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
                     .filter(|p| p.last_cmd_tick == t)
                     .map(|p| p.last_cmd.clone());
             }
-            let w = Instant::now();
-            h.step(t, &bot_cmds).map_err(|e| e.to_string())?;
-            step_times.push(w.elapsed().as_secs_f64());
+            if let Some(h) = &mut as_humans {
+                h.step(t, &bot_cmds).map_err(|e| e.to_string())?;
+            }
+            if let Some(h) = &mut human {
+                let w = Instant::now();
+                h.step(t, &bot_cmds).map_err(|e| e.to_string())?;
+                step_times.push(w.elapsed().as_secs_f64());
+            }
         }
+    }
+    if let Some(mut h) = as_humans {
+        h.finish(sim.tick).map_err(|e| e.to_string())?;
+        eprintln!(
+            "as-humans replay: {} frames, {} KB",
+            h.frames(),
+            h.bytes() / 1024
+        );
     }
     if let Some(mut h) = human {
         h.finish(sim.tick).map_err(|e| e.to_string())?;

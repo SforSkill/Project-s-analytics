@@ -170,6 +170,14 @@ Depuis l'analyse v2 + registre (catalogue v1), chaque statistique ci-dessus a un
 
 Six modules purs, sans E/S, testés sur des cas à forme close dans `tests/formulas.rs` (module `intelligence`). **Aucun seuil n'est calibré** : il n'existe pas encore de match humain. Chaque résultat porte la version de son module, que la lignée (`quality`) enregistre.
 
+Dans `match.json` (champs facultatifs, absents des analyses plus anciennes) :
+- `players[].role` : rôles de chaque joueur dans son équipe (`role::infer`) ;
+- `players[].dna` et `players[].dna_counts` : ADN du match et les comptages qui le produisent. Un match seul n'a pas de population : les percentiles valent `null`. Le site additionne `dna_counts` sur les matchs d'un joueur ;
+- `players[].drills` : exercices générés depuis les conseils du coach (`drills::session`) ;
+- `quality` et `lineage` : qualité des données et lignée de l'analyse.
+
+L'arbre de compétences (`skills`) n'est pas écrit dans `match.json` : son contenu et ses seuils ne sont pas encore définis. Le laboratoire (`experiment`) attend des séries appariées de matchs humains.
+
 ### Laboratoire d'expériences (`experiment`)
 
 Comparer une condition B à une condition A sur une métrique, par exemple deux sensibilités, deux réglages de viseur ou deux routines d'échauffement.
