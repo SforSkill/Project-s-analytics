@@ -49,8 +49,27 @@ fn summary(doc: &ps_analytics::MatchDocument) -> Value {
                 "shots": s.shots, "hits": s.hits,
                 "rating": p.rating.as_ref().map(|r| r.value),
                 "coach": p.coach.as_ref().map(|c| c.tips.iter().map(|t| json!([t.code, t.sample, t.examples.len()])).collect::<Vec<_>>()),
+                "detail": detail(&p.detail),
             })
         }).collect::<Vec<_>>(),
+    })
+}
+
+/// The counts behind the detailed statistics (times rounded to 0.1 s).
+fn detail(d: &ps_analytics::detail::Detail) -> Value {
+    let m = &d.movement;
+    let c = &d.crosshair;
+    let k = &d.kills;
+    let t = &d.time;
+    let s1 = |x: f64| (x * 10.0).round() / 10.0;
+    json!({
+        "move": [m.air.shots, m.moving.shots, m.counter_strafe.shots, m.stopped.shots, m.still.shots],
+        "spray": d.spray.iter().map(|b| [b.shots, b.hits]).collect::<Vec<_>>(),
+        "sight": [c.sightings, c.in_front, c.duels_won, c.duels_lost],
+        "kills": [k.through_smoke, k.while_blind, k.blind_victim, k.airborne, k.crouched, k.moving, k.wallbang, k.flash_assists],
+        "time": [s1(t.alive), s1(t.still), s1(t.walk), s1(t.run), s1(t.crouch), s1(t.air), s1(t.blind), s1(t.white)],
+        "eco": [d.economy.eco.rounds, d.economy.force.rounds, d.economy.full.rounds, d.economy.spent, d.economy.value_killed, d.economy.value_lost],
+        "utility": [d.utility.damage, d.utility.unused_at_death],
     })
 }
 

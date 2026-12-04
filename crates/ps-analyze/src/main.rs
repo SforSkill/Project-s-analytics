@@ -113,6 +113,8 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         write(&dir.join("shots.json"), &shots)?;
         let damages = serde_json::to_vec(&a.damages).map_err(|e| e.to_string())?;
         write(&dir.join("damage.json"), &damages)?;
+        let sightings = serde_json::to_vec(&a.sightings).map_err(|e| e.to_string())?;
+        write(&dir.join("sightings.json"), &sightings)?;
         // Written last: its presence means the match directory is complete.
         let json = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
         write(&dir.join("match.json"), &json)?;

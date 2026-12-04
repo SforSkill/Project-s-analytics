@@ -2,6 +2,7 @@
 
 use crate::coach::{Coaching, coaching};
 use crate::collect::{Collector, mode_name};
+use crate::detail::{Detail, detail};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
 use crate::rating::{Rating, rating};
@@ -51,6 +52,8 @@ pub struct PlayerEntry {
     pub rating: Option<Rating>,
     /// Deterministic advice (`coach`); `None` under `coach::MIN_ROUNDS` rounds.
     pub coach: Option<Coaching>,
+    /// Detailed statistics (`detail`).
+    pub detail: Detail,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -89,6 +92,8 @@ pub struct Analysis {
     /// Shots are kept out of `match.json` (size): written apart.
     pub shots: Vec<ShotRec>,
     pub damages: Vec<DamageRec>,
+    /// Crosshair placement when an enemy comes into sight: written apart.
+    pub sightings: Vec<Sighting>,
 }
 
 pub fn match_id(replay: &[u8]) -> String {
@@ -110,6 +115,12 @@ pub fn analyze(
             loaded: data.fingerprint(),
         });
     }
+    let prices: std::collections::BTreeMap<String, u32> = data
+        .catalog
+        .weapons
+        .iter()
+        .map(|w| (w.id.clone(), w.price))
+        .collect();
     let def = data
         .maps
         .get(&header.map)
@@ -193,15 +204,18 @@ pub fn analyze(
     let validation = validate(&log, &meta, clamped);
     let stats = player_stats(&log);
     let coach = coaching(&log, &stats);
+    let details = detail(&log, &stats, &prices);
     let players = log
         .players
         .iter()
         .cloned()
         .zip(stats)
         .zip(coach)
-        .map(|((info, stats), coach)| PlayerEntry {
+        .zip(details)
+        .map(|(((info, stats), coach), detail)| PlayerEntry {
             rating: rating(&stats),
             coach,
+            detail,
             info,
             stats,
         })
@@ -235,6 +249,7 @@ pub fn analyze(
     Ok(Analysis {
         shots: log.shots.clone(),
         damages: log.damages.clone(),
+        sightings: log.sightings.clone(),
         document,
         log,
         chunks,

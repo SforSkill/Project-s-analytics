@@ -27,6 +27,7 @@ fn round(n: u16, start: u32, winner: Side, attack: &[Pid], defense: &[Pid]) -> R
             money_start: 800,
             spent: 500,
             equipment_value: 700,
+            buy: BuyKind::Eco,
         });
     }
     for &p in defense {
@@ -36,6 +37,7 @@ fn round(n: u16, start: u32, winner: Side, attack: &[Pid], defense: &[Pid]) -> R
             money_start: 800,
             spent: 200,
             equipment_value: 400,
+            buy: BuyKind::Eco,
         });
     }
     RoundLog {
@@ -69,6 +71,8 @@ fn kill(tick: u32, round: u16, killer: Option<Pid>, victim: Pid, ks: Side, vs: S
         killer_pos: None,
         victim_pos: [0.0; 3],
         distance: None,
+        victim_value: 0,
+        context: KillContext::default(),
     }
 }
 

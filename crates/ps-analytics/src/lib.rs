@@ -16,6 +16,7 @@
 pub mod analyze;
 pub mod coach;
 pub mod collect;
+pub mod detail;
 pub mod highlights;
 pub mod model;
 pub mod rating;
