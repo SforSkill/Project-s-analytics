@@ -74,7 +74,8 @@ pub fn live_rounds(log: &MatchLog) -> impl Iterator<Item = &RoundLog> {
     log.rounds.iter().filter(|r| r.live_tick.is_some())
 }
 
-fn in_live(r: &RoundLog, tick: u32) -> bool {
+/// Whether `tick` is between the start of the live phase and the end of round `r`.
+pub fn in_live(r: &RoundLog, tick: u32) -> bool {
     match (r.live_tick, r.end_tick) {
         (Some(a), Some(b)) => tick >= a && tick <= b,
         (Some(a), None) => tick >= a,

@@ -11,7 +11,7 @@
   - les pages `/matches` du site, avec un replay 2D dans le navigateur.
 - **Non livré** :
   - comptes, Elo, équipes et esport : Project-s-core n'existe pas ;
-  - viewer 3D, coach, académie et méta ;
+  - viewer 3D, académie et méta ; le coach existe en version 0.1 (règles déterministes, [coach.md](coach.md)) ;
   - benchmark concurrentiel approfondi : une première version, à partir de sources publiques, est dans [competitive-benchmark.md](competitive-benchmark.md).
 - **Rien n'est mergé.** Quatre PR sont ouvertes, avec une CI verte sur chacune.
 
@@ -41,6 +41,7 @@ Changement de comportement à annoncer : DetMath change les derniers bits de cer
 | Validation croisée avec les compteurs de la simulation | Fait | Un écart marque le match en échec (`validation.checks`) |
 | S-Rating 0.1, explicable par composante | Fait, **non calibré** | [s-rating.md](s-rating.md) |
 | Highlights (multi-kills, clutchs, ouvertures…) | Fait | `highlights.rs`, références |
+| Coach 0.1 : conseils déterministes (tir en mouvement, spray, duels d'ouverture, flashs et dégâts sur les coéquipiers), avec échantillon et moments du replay | Fait, seuils non validés sur des matchs réels | [coach.md](coach.md), `tests/coach.rs`, références |
 | Piste de replay web `PSWR` v1 (32 Hz, 14 o par joueur et par échantillon) | Fait | [web-replay-format.md](web-replay-format.md) : erreur p99 de 0,181 u, max 12,1 u sur 1 087 773 points |
 | Idempotence (`match_id` = SHA-256), écriture atomique, fichier coupé | Fait | `tests/golden.rs` |
 | Refus d'un replay aux données incompatibles | Fait | `AnalyzeError::Fingerprint` |
@@ -88,7 +89,8 @@ Une écriture disque sur un thread dédié a été prototypée et mesurée : moy
 | Équipes, tournois, esport | Même raison | Core |
 | Viewer 3D | Pas commencé | Pistes `PSWR` (prêtes), géométrie des cartes exportée pour le web |
 | Replay Studio (montage, export vidéo) | Seuls les highlights sont détectés | Viewer, puis rendu |
-| Coach, académie | Pas commencé | Statistiques calibrées sur des matchs réels |
+| Coach | Version 0.1 : 6 règles déterministes, avec échantillon et moments du replay ([coach.md](coach.md)) ; seuils non validés sur des matchs réels | Matchs humains pour revoir les seuils |
+| Académie | Pas commencée | Coach, contenus pédagogiques |
 | Page méta (armes, cartes, économie) | Agrégats impossibles sans matchs réels | Volume de matchs humains |
 | Vue « ce que le joueur pouvait voir » | `Sim::visible` le permet, non implémenté | |
 | Calibrage du S-Rating, composante « probabilité de victoire du round » | Il faut des données réelles | Matchs humains |
@@ -107,7 +109,7 @@ Comparaison avec ce qu'offrent les plateformes d'analyse de jeux tactiques. La c
 | Rating de performance | Oui, calibré sur des millions de matchs | Oui mais **non calibré** (0.1) |
 | Replay 2D web | Oui | Oui |
 | Replay 3D web | Chez certains | Non |
-| Coach / conseils personnalisés | Oui | Non |
+| Coach / conseils personnalisés | Oui | Version 0.1 : règles déterministes et explicables, sans calibrage |
 | Profils, historique, progression | Oui | Non (pas de comptes) |
 | Classement / Elo | Oui (souvent celui du jeu) | Non |
 | Méta et agrégats | Oui | Non (pas de matchs réels) |

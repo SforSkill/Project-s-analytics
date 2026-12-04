@@ -3,6 +3,7 @@
 | Fichier | Contenu |
 |---|---|
 | `crates/ps-analytics/tests/formulas.rs` | Formules sur des journaux construits à la main : trades (fenêtre 4,9 s / 5,1 s), KAST, ADR, K/D sans mort, ouvertures, team kills, clutchs, ratios vides, S-Rating (joueur de référence = 1,00 ; contribution > kills), format `PSWR` (aller-retour, précision, refus d'un fichier tronqué, coordonnées hors plage signalées) |
+| `crates/ps-analytics/tests/coach.rs` | Règles du coach sur des journaux construits à la main : seuils (0,70 exactement ne déclenche pas, 29 tirs non plus), tirs hors live ignorés, touche sur un coéquipier = raté, choix des exemples, ouverture par un team kill, flashs et dégâts sur les coéquipiers, aucun conseil sous 5 rounds |
 | `crates/ps-analytics/tests/golden.rs` | Jeu de référence : deux matchs complets de 10 bots enregistrés avec `ps-analyze record-bots --seed 7` (`de_foundry`, `aim_redline_ps`), contenu v0.5.0. Vérifie toutes les validations croisées, compare le résumé à `tests/golden/*.expected.json`, vérifie l'idempotence (deux analyses = même document) et la fidélité de la piste web |
 
 ```sh

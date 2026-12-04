@@ -48,6 +48,7 @@ fn summary(doc: &ps_analytics::MatchDocument) -> Value {
                 "clutches": s.clutches.iter().map(|c| [c.opponents as u32, c.attempts, c.won]).collect::<Vec<_>>(),
                 "shots": s.shots, "hits": s.hits,
                 "rating": p.rating.as_ref().map(|r| r.value),
+                "coach": p.coach.as_ref().map(|c| c.tips.iter().map(|t| json!([t.code, t.sample, t.examples.len()])).collect::<Vec<_>>()),
             })
         }).collect::<Vec<_>>(),
     })

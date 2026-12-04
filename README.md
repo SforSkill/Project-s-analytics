@@ -1,6 +1,6 @@
 # Project-s-analytics
 
-Analyse des matchs de Project S, hors du serveur de jeu : statistiques, S-Rating, highlights, replay web 2D.
+Analyse des matchs de Project S, hors du serveur de jeu : statistiques, S-Rating, coach, highlights, replay web 2D.
 
 Le serveur enregistre déjà les **entrées** de chaque match (`.psrp`, `ps_sim_net::record`) et la simulation est déterministe. Ce dépôt **re-simule** ces entrées après le match et récupère chaque événement et chaque état autoritaire, tick par tick, sans rien ajouter à la boucle 128 Hz du serveur.
 
@@ -41,6 +41,7 @@ Le code de sortie vaut 2 si une vérification de cohérence échoue (`validation
 - [docs/data-matrix.md](docs/data-matrix.md) : statistique → source → événement → stockage → calcul → interface → tests ; événements manquants
 - [docs/statistics.md](docs/statistics.md) : fiche technique de chaque statistique
 - [docs/s-rating.md](docs/s-rating.md) : S-Rating 0.1 (non calibré)
+- [docs/coach.md](docs/coach.md) : coach 0.1, conseils déterministes et leurs règles
 - [docs/web-replay-format.md](docs/web-replay-format.md) : format `PSWR` et fidélité mesurée
 - [docs/benchmarks.md](docs/benchmarks.md) : mesures
 - [docs/testing.md](docs/testing.md) : tests, jeu de données de référence

@@ -1,5 +1,6 @@
 //! Entry point: re-simulates a `.psrp` replay and produces the analysis.
 
+use crate::coach::{Coaching, coaching};
 use crate::collect::{Collector, mode_name};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
@@ -48,6 +49,8 @@ pub struct PlayerEntry {
     pub info: PlayerInfo,
     pub stats: PlayerStats,
     pub rating: Option<Rating>,
+    /// Deterministic advice (`coach`); `None` under `coach::MIN_ROUNDS` rounds.
+    pub coach: Option<Coaching>,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -189,13 +192,16 @@ pub fn analyze(
     let clamped = chunks.iter().map(|c| c.clamped).sum();
     let validation = validate(&log, &meta, clamped);
     let stats = player_stats(&log);
+    let coach = coaching(&log, &stats);
     let players = log
         .players
         .iter()
         .cloned()
         .zip(stats)
-        .map(|(info, stats)| PlayerEntry {
+        .zip(coach)
+        .map(|((info, stats), coach)| PlayerEntry {
             rating: rating(&stats),
+            coach,
             info,
             stats,
         })
