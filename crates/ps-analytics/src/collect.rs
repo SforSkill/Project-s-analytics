@@ -779,7 +779,8 @@ impl Collector {
             };
             let dir = (ee - oe).normalize_or_zero();
             let target = ps_sim_core::math::forward_to_angles(dir);
-            let error = view.forward().dot(dir).clamp(-1.0, 1.0).acos().to_degrees();
+            // atan2 form: exact near 0°, where acos(u·v) loses precision.
+            let error = crate::inference::angle_deg(view.forward(), dir).unwrap_or(180.0);
             // The enemy already had the observer in sight, in this exposure.
             let back = self.sight[e.0 as usize][o.0 as usize];
             self.log.sightings.push(Sighting {

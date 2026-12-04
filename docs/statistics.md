@@ -23,7 +23,7 @@ Version des formules : `ANALYSIS_VERSION = 2`. Code : `crates/ps-analytics/src/s
 | `kast` | part des rounds joués où le joueur a fait un **K**ill, un **A**ssist, a **S**urvécu, ou a été **T**radé | | |
 | `hs_pct` | `headshot_kills / kills` | `Kill.headshot` | |
 | `kpr`, `dpr` | `kills / rounds`, `deaths / rounds` | | |
-| `survival` | `(rounds − deaths) / rounds` | | |
+| `survival` | `rounds survived / rounds` (un round compte une fois même avec plusieurs morts, dans un mode avec réapparition) | | |
 | `opening_kills`, `opening_deaths` | auteur et victime du premier kill du round | | un team kill n'ouvre pas le round |
 | `trade_kills` | kill de l'adversaire E par A, au plus `TRADE_WINDOW_S` = 5 s après que E a tué un coéquipier T de A (T ≠ A) ; chaque mort n'est vengée qu'une fois (la plus ancienne non vengée) | | |
 | `traded_deaths` | morts de T vengées comme ci-dessus | | |
@@ -82,7 +82,7 @@ Chaque tir reçoit une catégorie (`shots.json`, champ `movement`), d'après la 
 
 - **Apparition.** Un ennemi apparaît quand il entre dans la ligne de vue d'un joueur (œil à œil, murs et smokes compris, avec la fonction de visibilité de la simulation), après en être sorti depuis au moins `SIGHTING_GAP_S` = 0,5 s. Une mort remet la ligne de vue à zéro.
 - **Mesures à l'apparition :**
-  - angle entre la visée et l'œil de l'ennemi (`error`) ;
+  - angle entre la visée et l'œil de l'ennemi (`error`), calculé `atan2(|u×v|, u·v)` (exact près de 0°, contrairement à `acos(u·v)`) ;
   - écart horizontal signé (`yaw_error`, positif quand l'ennemi est à gauche) ;
   - écart vertical signé (`pitch_error`, positif quand le viseur est au-dessus) ;
   - distance ;
@@ -160,3 +160,8 @@ Correction de la version 2 : `money_spent` valait 0 en version 1. Les bots achè
 - L'écart de visée est mesuré vers l'œil de l'ennemi, pas vers sa hitbox de tête exacte. L'écart vertical a donc un biais constant de quelques unités.
 - Une apparition ne dit pas ce que le joueur pouvait voir à l'écran : le champ de vision et l'opacité partielle d'un flash ne sont pas pris en compte. Les apparitions de dos sont exclues des chiffres de placement.
 - Matchs de bots : toutes ces mesures décrivent l'IA, pas un joueur.
+
+## Registre et agrégation sur plusieurs matchs
+
+Depuis l'analyse v2 + registre (catalogue v1), chaque statistique ci-dessus a une définition officielle dans le registre des métriques ([metrics.md](metrics.md), généré depuis `registry.rs`). Le registre publie, pour chaque joueur et chaque match, les **composantes additives** de chaque métrique (`players[].metrics`, `players[].samples`) : le site les additionne et ne recalcule aucune formule. Les comptes bruts derrière les ratios (`stats.counts`, `detail.crosshair.preaimed`…) sont publiés pour la même raison. Les intervalles d'incertitude sont décrits dans [inference.md](inference.md).
+

@@ -41,6 +41,9 @@ pub struct MovementAtShot {
     /// Mean time from the last tick above the accurate speed to the shot, over
     /// counter-strafed and stopped shots (ms).
     pub mean_stop_ms: Option<f64>,
+    /// Sum and count behind `mean_stop_ms`.
+    pub stop_ms_sum: f64,
+    pub stops: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -88,6 +91,10 @@ pub struct Crosshair {
     /// The observer saw the enemy first (not `mutual`) and won / lost.
     pub seen_first_won: u32,
     pub seen_first_lost: u32,
+    /// Counts behind `preaim_pct`, `too_high_pct` and `too_low_pct`.
+    pub preaimed: u32,
+    pub too_high: u32,
+    pub too_low: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -167,6 +174,31 @@ pub struct Detail {
     pub time: PlayerTime,
     pub utility: Utility,
     pub economy: Economy,
+    /// Per-observation values behind the medians, written apart from the
+    /// detail (`PlayerEntry::samples`).
+    #[serde(skip)]
+    pub samples: Samples,
+}
+
+/// Values of every observation behind a median, so that a median over several
+/// matches is computed on the pooled values. Rounded to 0.01 (degrees) and
+/// 0.1 (ms): far under the resolution of a tick.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Samples {
+    /// View error at sightings in front (degrees).
+    pub error: Vec<f32>,
+    /// Signed vertical error (degrees, positive above).
+    pub pitch: Vec<f32>,
+    /// Absolute horizontal error (degrees).
+    pub yaw: Vec<f32>,
+    /// Sighting to first shot (ms).
+    pub reaction: Vec<f32>,
+    /// Sighting to first damage (ms).
+    pub damage: Vec<f32>,
+}
+
+fn round_to(x: f64, step: f64) -> f32 {
+    ((x / step).round() * step) as f32
 }
 
 fn ratio(n: f64, d: f64) -> Option<f64> {
@@ -409,6 +441,8 @@ pub fn detail(
         m.counter_strafe_pct = ratio(m.counter_strafe.shots as f64, stops);
         m.moving_pct = ratio((m.moving.shots + m.air.shots) as f64, s.shots as f64);
         m.mean_stop_ms = ratio(stop[p].0, stop[p].1 as f64);
+        m.stop_ms_sum = stop[p].0;
+        m.stops = stop[p].1;
         for b in &mut d.spray {
             b.accuracy = ratio(b.hits as f64, b.shots as f64);
         }
@@ -424,16 +458,24 @@ pub fn detail(
         let c = &mut d.crosshair;
         let e = &errs[p];
         let f = c.in_front as f64;
-        c.preaim_pct = ratio(
-            e.iter().filter(|x| x.0 <= PREAIM_DEG as f64).count() as f64,
-            f,
-        );
+        c.preaimed = e.iter().filter(|x| x.0 <= PREAIM_DEG as f64).count() as u32;
+        c.preaim_pct = ratio(c.preaimed as f64, f);
         c.median_error = median(e.iter().map(|x| x.0).collect());
         c.median_pitch_error = median(e.iter().map(|x| x.1).collect());
         c.median_yaw_error = median(e.iter().map(|x| x.2.abs()).collect());
         let tol = HEIGHT_TOLERANCE_DEG as f64;
-        c.too_high_pct = ratio(e.iter().filter(|x| x.1 > tol).count() as f64, f);
-        c.too_low_pct = ratio(e.iter().filter(|x| x.1 < -tol).count() as f64, f);
+        c.too_high = e.iter().filter(|x| x.1 > tol).count() as u32;
+        c.too_low = e.iter().filter(|x| x.1 < -tol).count() as u32;
+        c.too_high_pct = ratio(c.too_high as f64, f);
+        c.too_low_pct = ratio(c.too_low as f64, f);
+        d.samples = Samples {
+            error: e.iter().map(|x| round_to(x.0, 0.01)).collect(),
+            pitch: e.iter().map(|x| round_to(x.1, 0.01)).collect(),
+            yaw: e.iter().map(|x| round_to(x.2.abs(), 0.01)).collect(),
+            reaction: react[p].iter().map(|x| round_to(*x, 0.1)).collect(),
+            damage: dmg[p].iter().map(|x| round_to(*x, 0.1)).collect(),
+        };
+        let c = &mut d.crosshair;
         c.median_reaction_ms = median(std::mem::take(&mut react[p]));
         c.median_damage_ms = median(std::mem::take(&mut dmg[p]));
         let en = &mut d.entry;
