@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the analysis output (`match.json`). Bumped on any breaking change.
-pub const ANALYSIS_VERSION: u32 = 2;
+pub const ANALYSIS_VERSION: u32 = 3;
 
 pub type Pid = u16;
 pub type Pos = [f32; 3];

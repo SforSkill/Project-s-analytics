@@ -6,6 +6,9 @@
 //! that re-simulation after the match, outside the server, and derives:
 //! - a [`model::MatchLog`] (rounds, kills, damage, shots, grenades, bomb, track);
 //! - player statistics ([`stats`]) and the S-Rating ([`rating`]);
+//! - the Metric Registry ([`registry`]): one definition per statistic, and the
+//!   additive components the website aggregates; intervals and robust
+//!   statistics in [`inference`];
 //! - deterministic advice ([`coach`]);
 //! - highlights ([`highlights`]);
 //! - the web replay track ([`webreplay`]);
@@ -18,8 +21,10 @@ pub mod coach;
 pub mod collect;
 pub mod detail;
 pub mod highlights;
+pub mod inference;
 pub mod model;
 pub mod rating;
+pub mod registry;
 pub mod stats;
 pub mod validate;
 pub mod webreplay;

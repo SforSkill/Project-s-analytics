@@ -6,6 +6,7 @@ use crate::detail::{Detail, detail};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
 use crate::rating::{Rating, rating};
+use crate::registry::{Comp, Ctx, components};
 use crate::stats::{PlayerStats, player_stats};
 use crate::validate::{Validation, validate};
 use crate::webreplay::{Chunk, chunks};
@@ -18,6 +19,7 @@ use ps_sim_core::cmd::UserCmd;
 use ps_sim_net::record::{ReplayFrame, ReplayHeader, apply, state_hash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +56,11 @@ pub struct PlayerEntry {
     pub coach: Option<Coaching>,
     /// Detailed statistics (`detail`).
     pub detail: Detail,
+    /// Additive components of every computed metric of the registry
+    /// (`registry`), keyed by metric id: what the website sums over matches.
+    pub metrics: BTreeMap<String, Comp>,
+    /// Per-observation values behind the median metrics, keyed by metric id.
+    pub samples: BTreeMap<String, Vec<f32>>,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -212,12 +219,25 @@ pub fn analyze(
         .zip(stats)
         .zip(coach)
         .zip(details)
-        .map(|(((info, stats), coach), detail)| PlayerEntry {
-            rating: rating(&stats),
-            coach,
-            detail,
-            info,
-            stats,
+        .map(|(((info, stats), coach), detail)| {
+            let rating = rating(&stats);
+            let won = winner_squad.map(|w| w == info.squad);
+            let (metrics, samples) = components(&Ctx {
+                pid: info.pid,
+                stats: &stats,
+                detail: &detail,
+                rating: rating.as_ref().map(|r| r.value),
+                won,
+            });
+            PlayerEntry {
+                rating,
+                coach,
+                detail,
+                info,
+                stats,
+                metrics,
+                samples,
+            }
         })
         .collect();
     let replay_refs = chunks

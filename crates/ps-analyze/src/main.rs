@@ -4,6 +4,7 @@
 //! ps-analyze analyze  <replay.psrp> --out DIR [--data DIR] [--every N]
 //! ps-analyze validate <replay.psrp> [--data DIR]
 //! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR]
+//! ps-analyze catalog [--out FILE]
 //! ```
 //! `--data` defaults to `PS_CONTENT_DIR`, then to a `Project-s-content`
 //! checkout next to the working directory (same lookup as the server).
@@ -115,6 +116,9 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         write(&dir.join("damage.json"), &damages)?;
         let sightings = serde_json::to_vec(&a.sightings).map_err(|e| e.to_string())?;
         write(&dir.join("sightings.json"), &sightings)?;
+        // The registry that defines the metrics of this output, beside the
+        // match directories: the website reads it with the matches.
+        write(&Path::new(out).join("catalog.json"), &catalog_json()?)?;
         // Written last: its presence means the match directory is complete.
         let json = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
         write(&dir.join("match.json"), &json)?;
@@ -131,6 +135,20 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         println!("{}", dir.display());
     }
     Ok(doc.validation.ok())
+}
+
+fn catalog_json() -> Result<Vec<u8>, String> {
+    serde_json::to_vec_pretty(&ps_analytics::registry::catalog()).map_err(|e| e.to_string())
+}
+
+/// The Metric Registry as JSON: to stdout, or to `--out`.
+fn cmd_catalog(args: &Args) -> Result<bool, String> {
+    let json = catalog_json()?;
+    match args.get("out") {
+        Some(path) => write(Path::new(path), &json)?,
+        None => println!("{}", String::from_utf8_lossy(&json)),
+    }
+    Ok(true)
 }
 
 fn cmd_record(args: &Args) -> Result<bool, String> {
@@ -257,7 +275,8 @@ fn main() -> ExitCode {
         }
         Some("validate") => cmd_analyze(&args, None),
         Some("record-bots") => cmd_record(&args),
-        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE".into()),
+        Some("catalog") => cmd_catalog(&args),
+        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE]".into()),
     };
     match r {
         Ok(true) => ExitCode::SUCCESS,
