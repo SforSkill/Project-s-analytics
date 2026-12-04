@@ -35,6 +35,7 @@ Le code de sortie vaut 2 si une vérification de cohérence échoue (`validation
 
 ## Documentation
 
+- [docs/REPORT.md](docs/REPORT.md) : rapport d'état (fait, mesuré, restant, risques, ordre de merge)
 - [docs/architecture.md](docs/architecture.md) : audit de l'existant, choix du replay, pipeline post-match, compatibilité, stockage
 - [docs/data-matrix.md](docs/data-matrix.md) : statistique → source → événement → stockage → calcul → interface → tests ; événements manquants
 - [docs/statistics.md](docs/statistics.md) : fiche technique de chaque statistique
