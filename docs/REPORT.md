@@ -21,7 +21,7 @@
 |---|---|---|---|
 | 1 | [Project-s-protocol#3](https://github.com/SforSkill/Project-s-protocol/pull/3) | `ps_types::DetMath` (sin, cos, tan, asin, acos, atan, atan2, exp, ln, powf, hypot en f32 et f64) | Squash recommandé : deux commits, le second ajoute `detmath.rs` oublié par le premier |
 | 2 | — | Tag protocol `v0.2.0` | |
-| 3 | [Project-s-simulation#8](https://github.com/SforSkill/Project-s-simulation/pull/8) | Tous les appels trigonométriques et exponentiels passent par DetMath (hitreg, sensibilité, IA des bots, dispersion, dégâts) | Remplacer l'épinglage par révision (`7c7a873`) par le tag `v0.2.0` ; publier la simulation 0.4.0 |
+| 3 | [Project-s-simulation#8](https://github.com/SforSkill/Project-s-simulation/pull/8) | Tous les appels trigonométriques et exponentiels passent par DetMath (hitreg, sensibilité, IA des bots, dispersion, dégâts) | Fait : protocol v0.1.1 et simulation v0.3.1 publiés, l'analyse les utilise |
 | 4 | — | Client et serveur sur la simulation 0.4.0 | Nécessaire pour que les replays **enregistrés** soient analysables sur n'importe quelle machine |
 | 5 | [Project-s-analytics#1](https://github.com/SforSkill/Project-s-analytics/pull/1) | `ps-analytics`, `ps-analyze`, documentation, références | Ré-épingler sur les tags et régénérer les références si la simulation a changé ([testing.md](testing.md)) |
 | 6 | [Project-s-website#5](https://github.com/SforSkill/Project-s-website/pull/5) | Pages de match, replay 2D, conseils du coach, routes de données | **Le merge sur `main` déploie en production** |
