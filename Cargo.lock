@@ -368,6 +368,7 @@ dependencies = [
  "ps-sim",
  "ps-sim-core",
  "ps-sim-net",
+ "ps-types",
  "ps-weapons",
  "serde",
  "serde_json",

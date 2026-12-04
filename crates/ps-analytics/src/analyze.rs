@@ -2,9 +2,11 @@
 
 use crate::coach::{Coaching, coaching};
 use crate::collect::{Collector, mode_name};
+use crate::detail::{Detail, detail};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
 use crate::rating::{Rating, rating};
+use crate::registry::{Comp, Ctx, components};
 use crate::stats::{PlayerStats, player_stats};
 use crate::validate::{Validation, validate};
 use crate::webreplay::{Chunk, chunks};
@@ -17,6 +19,7 @@ use ps_sim_core::cmd::UserCmd;
 use ps_sim_net::record::{ReplayFrame, ReplayHeader, apply, state_hash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +54,13 @@ pub struct PlayerEntry {
     pub rating: Option<Rating>,
     /// Deterministic advice (`coach`); `None` under `coach::MIN_ROUNDS` rounds.
     pub coach: Option<Coaching>,
+    /// Detailed statistics (`detail`).
+    pub detail: Detail,
+    /// Additive components of every computed metric of the registry
+    /// (`registry`), keyed by metric id: what the website sums over matches.
+    pub metrics: BTreeMap<String, Comp>,
+    /// Per-observation values behind the median metrics, keyed by metric id.
+    pub samples: BTreeMap<String, Vec<f32>>,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -89,6 +99,8 @@ pub struct Analysis {
     /// Shots are kept out of `match.json` (size): written apart.
     pub shots: Vec<ShotRec>,
     pub damages: Vec<DamageRec>,
+    /// Crosshair placement when an enemy comes into sight: written apart.
+    pub sightings: Vec<Sighting>,
 }
 
 pub fn match_id(replay: &[u8]) -> String {
@@ -110,6 +122,12 @@ pub fn analyze(
             loaded: data.fingerprint(),
         });
     }
+    let prices: std::collections::BTreeMap<String, u32> = data
+        .catalog
+        .weapons
+        .iter()
+        .map(|w| (w.id.clone(), w.price))
+        .collect();
     let def = data
         .maps
         .get(&header.map)
@@ -193,17 +211,33 @@ pub fn analyze(
     let validation = validate(&log, &meta, clamped);
     let stats = player_stats(&log);
     let coach = coaching(&log, &stats);
+    let details = detail(&log, &stats, &prices);
     let players = log
         .players
         .iter()
         .cloned()
         .zip(stats)
         .zip(coach)
-        .map(|((info, stats), coach)| PlayerEntry {
-            rating: rating(&stats),
-            coach,
-            info,
-            stats,
+        .zip(details)
+        .map(|(((info, stats), coach), detail)| {
+            let rating = rating(&stats);
+            let won = winner_squad.map(|w| w == info.squad);
+            let (metrics, samples) = components(&Ctx {
+                pid: info.pid,
+                stats: &stats,
+                detail: &detail,
+                rating: rating.as_ref().map(|r| r.value),
+                won,
+            });
+            PlayerEntry {
+                rating,
+                coach,
+                detail,
+                info,
+                stats,
+                metrics,
+                samples,
+            }
         })
         .collect();
     let replay_refs = chunks
@@ -235,6 +269,7 @@ pub fn analyze(
     Ok(Analysis {
         shots: log.shots.clone(),
         damages: log.damages.clone(),
+        sightings: log.sightings.clone(),
         document,
         log,
         chunks,

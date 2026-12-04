@@ -12,6 +12,7 @@ serveur (128 Hz) ──► .psrp (entrées, ~19 Ko pour 28 rounds de bots)
                                     <match_id>/rNN.pswr     piste du replay web, un fichier par round
                                     <match_id>/shots.json   tirs (heatmaps, aim)
                                     <match_id>/damage.json  dégâts
+                                    <match_id>/sightings.json  apparitions d'ennemis (placement du viseur)
 ```
 
 ## Crates

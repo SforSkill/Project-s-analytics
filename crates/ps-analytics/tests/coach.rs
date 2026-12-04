@@ -36,6 +36,7 @@ fn round(n: u16) -> RoundLog {
             money_start: 800,
             spent: 0,
             equipment_value: 0,
+            buy: BuyKind::Eco,
         })
         .collect();
     RoundLog {
@@ -87,6 +88,8 @@ fn shot(
         on_ground: true,
         recoil_index,
         spread_deg: 0.0,
+        movement: ShotMove::Static,
+        stop_ms: None,
         hit: hit.map(|teammate| ShotHitRec {
             victim: if teammate { 1 } else { 2 },
             group: "chest".into(),
@@ -126,6 +129,8 @@ fn kill(round: u16, dt: u32, killer: Pid, victim: Pid) -> KillRec {
         killer_pos: None,
         victim_pos: [0.0; 3],
         distance: None,
+        victim_value: 0,
+        context: KillContext::default(),
     }
 }
 

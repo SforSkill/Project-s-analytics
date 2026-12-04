@@ -44,7 +44,7 @@ Politique de compatibilité :
 2 transfert : .psrp ─► stockage objet (clé = match_id = SHA-256 du fichier)        [à faire : Core / infra]
 3 job : ps-analyze analyze <psrp> --out <dir>  (un worker, hors des serveurs de jeu)
 4       re-simulation ─► collecte ─► stats ─► S-Rating ─► highlights ─► validation
-5       écriture atomique : chunks PSWR, shots.json, damage.json, puis match.json en dernier
+5       écriture atomique : chunks PSWR, shots.json, damage.json, sightings.json, puis match.json en dernier
 6 publication : le site lit <dir>/<match_id>/match.json et sert les chunks
 ```
 

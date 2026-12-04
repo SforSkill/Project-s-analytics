@@ -63,6 +63,26 @@ pub struct PlayerStats {
     pub teammates_flashed: u32,
     pub enemy_flash_seconds: f64,
     pub money_spent: u32,
+    /// Raw counts behind the ratios above, so that a ratio over several
+    /// matches is recomputed from sums (`registry`), never averaged.
+    pub counts: StatCounts,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StatCounts {
+    /// Rounds with a kill, an assist, a survival or a traded death (KAST).
+    pub kast_rounds: u32,
+    /// Rounds the player was alive at the end of.
+    pub rounds_survived: u32,
+    /// First bullets of a spray (recoil index under 1) and those that hit an enemy.
+    pub first_shots: u32,
+    pub first_hits: u32,
+    /// Enemy hits in the head group.
+    pub head_hits: u32,
+    /// Shots fired at or under the weapon's accurate speed.
+    pub accurate_shots: u32,
+    /// Sum of the horizontal speeds at every shot (u/s).
+    pub speed_sum: f64,
 }
 
 fn ratio(n: f64, d: f64) -> Option<f64> {
@@ -228,9 +248,10 @@ pub fn player_stats(log: &MatchLog) -> Vec<PlayerStats> {
             let p = rp.pid as usize;
             if !died[p] {
                 kast[p] = true;
+                st[p].counts.rounds_survived += 1;
             }
             if kast[p] {
-                st[p].kast = Some(st[p].kast.unwrap_or(0.0) + 1.0);
+                st[p].counts.kast_rounds += 1;
             }
             let k = round_kills[p].min(5) as usize;
             if k >= 2 {
@@ -327,12 +348,19 @@ pub fn player_stats(log: &MatchLog) -> Vec<PlayerStats> {
         let r = s.rounds as f64;
         s.kd = ratio(s.kills as f64, s.deaths as f64);
         s.adr = ratio(s.damage as f64, r);
-        s.kast = s.kast.and_then(|k| ratio(k, r)).or(ratio(0.0, r));
+        s.kast = ratio(s.counts.kast_rounds as f64, r);
         s.hs_pct = ratio(s.headshot_kills as f64, s.kills as f64);
         s.kpr = ratio(s.kills as f64, r);
         s.dpr = ratio(s.deaths as f64, r);
-        s.survival = ratio(r - s.deaths as f64, r);
+        // Rounds survived, not rounds − deaths: a mode with respawns can have
+        // several deaths in one round.
+        s.survival = ratio(s.counts.rounds_survived as f64, r);
         s.accuracy = ratio(s.hits as f64, s.shots as f64);
+        s.counts.head_hits = head[p];
+        s.counts.first_shots = first[p].0;
+        s.counts.first_hits = first[p].1;
+        s.counts.accurate_shots = speed[p].1;
+        s.counts.speed_sum = speed[p].0;
         s.head_hit_pct = ratio(head[p] as f64, s.hits as f64);
         s.first_bullet_accuracy = ratio(first[p].1 as f64, first[p].0 as f64);
         s.accurate_speed_pct = ratio(speed[p].1 as f64, s.shots as f64);

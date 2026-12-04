@@ -139,3 +139,41 @@ Avantage structurel de Project S : l'accès au code de la simulation permet des 
   - le rendu visuel du replay, inspecté à l'œil ;
   - le déterminisme Linux/Windows sur un match complet ;
   - les coûts mesurés sur la machine de production.
+
+## 9. Registre de métriques et hub personnel (4 décembre 2026, soir)
+
+Suite des PR empilées : analytics #1 → #2 → [#3](https://github.com/SforSkill/Project-s-analytics/pull/3) ; website #5 → #6 → #7 → #8 → [#9](https://github.com/SforSkill/Project-s-website/pull/9).
+
+### 9.1 État des métriques (registre, `docs/metrics.md` généré)
+
+| Statut | Nombre | Sens |
+|---|---|---|
+| Testée | 82 | Calculée, couverte par un test nommé dans le registre, valeurs figées par les références |
+| Expérimentale | 11 | Calculée, définition ou seuil non validé sur des données humaines |
+| Prévue | 77 | Non calculée ; chaque métrique liste ce qui la bloque. Le site l'affiche « pas encore calculée », jamais 0 |
+
+Par classe : directes 33 testées sur 39 ; dérivées 44 testées + 1 expérimentale sur 68 ; contextuelles 5 testées + 10 expérimentales sur 46 ; **probabilistes 0 sur 15 ; contrefactuelles 0 sur 2**. Aucun modèle (xD, xR, WPA, xC, Bayes empirique par population) n'est donc opérationnel.
+
+Blocages les plus fréquents : navmesh (23), moteur de visibilité (17), trajectoire de visée (13), modèle de round (10), état d'information (9), données humaines (9).
+
+### 9.2 Fait et testé
+
+- **Une seule définition par métrique** : l'analyse écrit pour chaque joueur et chaque match des composantes additives (`n`, `d`, ventilations) et des échantillons. Le site ne fait qu'agréger : rapport des sommes, médiane des échantillons poolés, somme. `PlayerSummary` et `PlayerDetail` passent par ce registre. Un test vérifie que les figures de l'espace joueur et du hub sont identiques.
+- **Inférence** : Wilson, ratio par grappes (matchs), IC de médiane par statistiques d'ordre, a priori Beta, Welford, MAD, z robuste, EWMA, entropie. Rust et PHP sont testés sur les mêmes vecteurs (`tests/vectors/inference.json`).
+- **Hub personnel** :
+  - Privé, propriétaire seul : routes authentifiées, et les requêtes ne lisent que les lignes du joueur.
+  - Document validé côté serveur, avec révisions optimistes (409 en cas de conflit) et 50 versions restaurables.
+  - 16 profils, planificateur de requêtes (borné, dédupliqué), éditeur-explorateur avec aperçu.
+  - Glisser et redimensionner au pointeur et au clavier, annuler et rétablir, sauvegarde automatique.
+  - Export de modèle sans notes ni dates.
+
+### 9.3 Non fait
+
+- Langage de métriques personnalisées.
+- Liens de partage et marketplace.
+- Assistant.
+- Comparaison à une population : il n'y a pas assez de joueurs, donc pas de percentiles publics.
+- Télémétrie client.
+- Widgets de replay au-delà des liens vers le match ou le moment.
+
+Vérifié localement : `cargo test`, clippy et fmt pour l'analyse ; `tsc`, vitest et le build pour le site. Le PHP du site n'est vérifié que par la CI.

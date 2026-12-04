@@ -1,6 +1,6 @@
 # Fiches des statistiques
 
-Version des formules : `ANALYSIS_VERSION = 1`. Code : `crates/ps-analytics/src/stats.rs`. Tests : `crates/ps-analytics/tests/formulas.rs` (valeurs calculées à la main) et `tests/golden.rs` (matchs réels de bots).
+Version des formules : `ANALYSIS_VERSION = 2`. Code : `crates/ps-analytics/src/stats.rs`. Tests : `crates/ps-analytics/tests/formulas.rs` (valeurs calculées à la main) et `tests/golden.rs` (matchs réels de bots).
 
 ## Règles communes
 
@@ -23,7 +23,7 @@ Version des formules : `ANALYSIS_VERSION = 1`. Code : `crates/ps-analytics/src/s
 | `kast` | part des rounds joués où le joueur a fait un **K**ill, un **A**ssist, a **S**urvécu, ou a été **T**radé | | |
 | `hs_pct` | `headshot_kills / kills` | `Kill.headshot` | |
 | `kpr`, `dpr` | `kills / rounds`, `deaths / rounds` | | |
-| `survival` | `(rounds − deaths) / rounds` | | |
+| `survival` | `rounds survived / rounds` (un round compte une fois même avec plusieurs morts, dans un mode avec réapparition) | | |
 | `opening_kills`, `opening_deaths` | auteur et victime du premier kill du round | | un team kill n'ouvre pas le round |
 | `trade_kills` | kill de l'adversaire E par A, au plus `TRADE_WINDOW_S` = 5 s après que E a tué un coéquipier T de A (T ≠ A) ; chaque mort n'est vengée qu'une fois (la plus ancienne non vengée) | | |
 | `traded_deaths` | morts de T vengées comme ci-dessus | | |
@@ -43,3 +43,125 @@ Version des formules : `ANALYSIS_VERSION = 1`. Code : `crates/ps-analytics/src/s
 ## Validation croisée
 
 À chaque analyse, `validate` recalcule kills, morts, assists, headshots et dégâts avec les règles exactes de la simulation (un team kill retire un kill sans descendre sous 0 ; les dégâts comptent team damage et auto-dégâts) et les compare à `Player::stats` lu dans la simulation à la fin du match. Un écart = bug de collecte : le match est marqué en échec (`validation.checks`).
+
+## Statistiques détaillées
+
+Code : `crates/ps-analytics/src/detail.rs` (cumuls) et `collect.rs` (mesures prises à chaque tick pendant la re-simulation). Tests : `crates/ps-analytics/tests/detail.rs` (valeurs calculées à la main) et `tests/golden.rs` (comptages figés pour chaque joueur des matchs de référence). Sortie : `players[].detail` dans `match.json` ; les tirs (`shots.json`) et les apparitions d'ennemis (`sightings.json`) sont écrits à part.
+
+Toutes ces mesures sont lues dans l'état de la simulation au tick où elles se produisent, à 128 Hz. Elles ne sont ni estimées ni déduites de la piste web, qui est échantillonnée. Les règles communes ci-dessus s'appliquent : rounds live uniquement, une touche sur un coéquipier compte comme un raté, un team kill n'est pas un kill.
+
+### Mouvement au tir (`movement`)
+
+Chaque tir reçoit une catégorie (`shots.json`, champ `movement`), d'après la vitesse horizontale du tireur et la vitesse précise de l'arme (`accurate_fraction × max_speed`, règle exacte de la simulation) :
+
+| Catégorie | Règle |
+|---|---|
+| `air` | tireur pas au sol |
+| `moving` | au sol, au-dessus de la vitesse précise |
+| `counter_strafe` | à la vitesse précise ou en dessous, au-dessus dans les `STOP_WINDOW_S` = 0,3 s précédentes, et au moins un tick de ce freinage où une touche de déplacement s'oppose à la vitesse (produit scalaire de la direction demandée par les touches et de la vitesse < 0, vitesse > `STILL_SPEED`) |
+| `stopped` | même chose, sans touche opposée : arrêt par la seule friction |
+| `static` | à la vitesse précise ou en dessous pendant toute la fenêtre |
+
+- `counter_strafe_pct` = `counter_strafe` / (`counter_strafe` + `stopped`) : part des arrêts faits au counter-strafe.
+- `moving_pct` = (`moving` + `air`) / tirs.
+- `mean_stop_ms` : temps moyen entre le dernier tick au-dessus de la vitesse précise et le tir (`stop_ms`).
+- Chaque catégorie donne ses tirs et ses touches, donc sa précision.
+
+### Spray (`spray`)
+
+- Rang de la balle = `floor(recoil_index) + 1` (1 = première balle).
+- Tranches `SPRAY_BUCKETS` : 1, 2–3, 4–6, 7–10, 11 et plus.
+- Pour chaque tranche : tirs, touches et précision.
+
+### Zones touchées et armes (`hit_groups`, `weapons`)
+
+- `hit_groups` : touches sur un ennemi, par zone (tête, torse, ventre, bras, jambes).
+- `weapons` : pour chaque arme, kills, kills à la tête, tirs, touches, touches à la tête, dégâts des balles et précision. Le tri se fait par kills, puis par tirs.
+
+### Placement du viseur (`crosshair`, `sightings.json`)
+
+- **Apparition.** Un ennemi apparaît quand il entre dans la ligne de vue d'un joueur (œil à œil, murs et smokes compris, avec la fonction de visibilité de la simulation), après en être sorti depuis au moins `SIGHTING_GAP_S` = 0,5 s. Une mort remet la ligne de vue à zéro.
+- **Mesures à l'apparition :**
+  - angle entre la visée et l'œil de l'ennemi (`error`), calculé `atan2(|u×v|, u·v)` (exact près de 0°, contrairement à `acos(u·v)`) ;
+  - écart horizontal signé (`yaw_error`, positif quand l'ennemi est à gauche) ;
+  - écart vertical signé (`pitch_error`, positif quand le viseur est au-dessus) ;
+  - distance ;
+  - `mutual` : l'ennemi voyait déjà le joueur.
+- **Base des chiffres de placement.** Seules les apparitions devant le joueur (`error` < 90°) comptent. Celles de dos sont comptées dans `sightings`, sans plus.
+- `preaim_pct` : part des apparitions avec `error` ≤ `PREAIM_DEG` = 5° (viseur déjà sur l'angle).
+- **Hauteur du viseur :**
+  - `median_pitch_error` : médiane de l'écart vertical ;
+  - `too_high_pct` et `too_low_pct` : part des apparitions où cet écart dépasse ±`HEIGHT_TOLERANCE_DEG` = 2°.
+- `median_reaction_ms` : médiane du temps entre l'apparition et le premier tir du joueur, si ce tir arrive dans les `REACTION_WINDOW_S` = 1,5 s.
+- `median_damage_ms` : même calcul pour les premiers dégâts sur cet ennemi.
+- **Duels.**
+  - `duels_won` et `duels_lost` : lequel des deux tue l'autre en premier dans les `DUEL_WINDOW_S` = 3 s.
+  - `seen_first_won` et `seen_first_lost` : le même calcul, limité aux duels où le joueur a vu l'ennemi le premier.
+
+### Contexte des kills (`kills`, `KillRec.context`)
+
+Lu au tick du kill :
+
+| Champ | Règle |
+|---|---|
+| `through_smoke` | le segment entre l'œil du tueur et le torse de la victime traverse une smoke active (même test que la visibilité de la simulation) |
+| `while_blind` | opacité du flash du tueur > `BLIND_ALPHA` = 0,5 |
+| `blind_victim` | même règle pour la victime |
+| `airborne`, `crouched` | état du tueur |
+| `moving` | la balle qui tue est un tir `moving` ou `air` |
+| `wallbang` | la balle a traversé une surface |
+| `close`, `mid`, `long` | distance < 500 u, < 1 500 u, au-delà (`DISTANCE_BUCKETS`) |
+| `flash_assists` | la victime était aveuglée par le flash d'un coéquipier du tueur, autre que lui : le lanceur gagne l'assist |
+
+### Entrées (`entry`)
+
+- `attempts` : rounds où le joueur prend le premier duel du round, qu'il le gagne ou le perde.
+- `attempt_pct` = `attempts` / rounds.
+- `success_pct` = gagnés / `attempts`.
+
+### Temps (`time`)
+
+- **Mesure.** Secondes de round live passées en vie, mesurées à chaque tick.
+- **États de mouvement**, exclusifs et testés dans cet ordre :
+  1. `air` : pas au sol ;
+  2. `crouch` : accroupi ;
+  3. `still` : vitesse < `STILL_SPEED` = 10 u/s ;
+  4. `walk` : touche de marche tenue ;
+  5. `run` : tous les autres cas.
+- **États d'aveuglement**, qui s'ajoutent aux états de mouvement :
+  - `blind` : opacité du flash > 0,5 ;
+  - `white` : opacité > `WHITE_ALPHA` = 0,95, écran blanc.
+- `distance` : distance parcourue sur le plan.
+
+### Utilitaires (`utility`)
+
+- `thrown` : grenades lancées, par type.
+- `damage` : dégâts sans zone touchée sur un ennemi, c'est-à-dire grenades et feu.
+- `enemies_flashed`, `enemy_blind_seconds` et `flash_assists`.
+- `unused_at_death` : valeur des grenades achetées dans le round et pas encore lancées au moment de la mort. Seuls les achats sont enregistrés : une grenade gardée d'un round précédent n'est pas comptée.
+
+### Économie (`economy`, `RoundPlayer.buy`)
+
+- **Type d'achat du round**, d'après la valeur de l'équipement au début du live, aux prix du catalogue chargé :
+  - `eco` : sous le prix casque + gilet ;
+  - `full` : à partir du prix fusil + casque + gilet ;
+  - `force` : entre les deux.
+- Pour chaque type d'achat : rounds, rounds gagnés, kills et dégâts.
+- `spent` : somme des prix des achats du round (`BuyRec.price`). Un casque acheté sur un gilet plein coûte le prix de l'amélioration.
+- `value_killed` : valeur de l'équipement des ennemis tués.
+- `value_lost` : valeur de l'équipement du joueur à ses morts.
+- `value_ratio` = `value_killed` / `value_lost`.
+- `damage_per_1000` = dégâts / (valeur totale de l'équipement / 1 000).
+
+Correction de la version 2 : `money_spent` valait 0 en version 1. Les bots achètent au tick où le round s'ouvre, avant que l'événement d'ouverture ne soit lu. Les achats sont maintenant rattachés au round des règles, et la dépense est la somme de leurs prix.
+
+### Limites
+
+- L'écart de visée est mesuré vers l'œil de l'ennemi, pas vers sa hitbox de tête exacte. L'écart vertical a donc un biais constant de quelques unités.
+- Une apparition ne dit pas ce que le joueur pouvait voir à l'écran : le champ de vision et l'opacité partielle d'un flash ne sont pas pris en compte. Les apparitions de dos sont exclues des chiffres de placement.
+- Matchs de bots : toutes ces mesures décrivent l'IA, pas un joueur.
+
+## Registre et agrégation sur plusieurs matchs
+
+Depuis l'analyse v2 + registre (catalogue v1), chaque statistique ci-dessus a une définition officielle dans le registre des métriques ([metrics.md](metrics.md), généré depuis `registry.rs`). Le registre publie, pour chaque joueur et chaque match, les **composantes additives** de chaque métrique (`players[].metrics`, `players[].samples`) : le site les additionne et ne recalcule aucune formule. Les comptes bruts derrière les ratios (`stats.counts`, `detail.crosshair.preaimed`…) sont publiés pour la même raison. Les intervalles d'incertitude sont décrits dans [inference.md](inference.md).
+
