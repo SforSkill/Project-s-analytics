@@ -1,0 +1,658 @@
+{
+  "highlights": [
+    [
+      "ace",
+      0,
+      17,
+      5
+    ],
+    [
+      "clutch",
+      6,
+      26,
+      1
+    ],
+    [
+      "clutch",
+      6,
+      32,
+      1
+    ],
+    [
+      "clutch",
+      7,
+      34,
+      1
+    ],
+    [
+      "multi_kill",
+      2,
+      20,
+      4
+    ],
+    [
+      "multi_kill",
+      1,
+      2,
+      3
+    ],
+    [
+      "multi_kill",
+      7,
+      12,
+      3
+    ],
+    [
+      "multi_kill",
+      0,
+      12,
+      3
+    ],
+    [
+      "multi_kill",
+      4,
+      13,
+      3
+    ],
+    [
+      "multi_kill",
+      0,
+      21,
+      3
+    ],
+    [
+      "multi_kill",
+      1,
+      22,
+      3
+    ],
+    [
+      "multi_kill",
+      7,
+      33,
+      3
+    ]
+  ],
+  "kills": 206,
+  "map": "aim_redline_ps",
+  "match_id": "a439b918aa9cd7fe7f657e178e4891da",
+  "players": [
+    {
+      "a": 6,
+      "adr": 105.371,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ]
+      ],
+      "d": 19,
+      "dmg": 3688,
+      "hits": 176,
+      "hs": 8,
+      "k": 38,
+      "kast": 0.657,
+      "multi": [
+        0,
+        0,
+        8,
+        2,
+        0,
+        1
+      ],
+      "name": "Bot 1",
+      "od": 0,
+      "ok": 6,
+      "rating": 1.49,
+      "rounds": 35,
+      "shots": 478,
+      "squad": 0,
+      "td": 0,
+      "tk": 13
+    },
+    {
+      "a": 14,
+      "adr": 117.371,
+      "clutches": [],
+      "d": 17,
+      "dmg": 4108,
+      "hits": 193,
+      "hs": 3,
+      "k": 34,
+      "kast": 0.8,
+      "multi": [
+        0,
+        0,
+        6,
+        2,
+        0,
+        0
+      ],
+      "name": "Bot 2",
+      "od": 0,
+      "ok": 6,
+      "rating": 1.54,
+      "rounds": 35,
+      "shots": 445,
+      "squad": 1,
+      "td": 1,
+      "tk": 12
+    },
+    {
+      "a": 10,
+      "adr": 63.771,
+      "clutches": [],
+      "d": 30,
+      "dmg": 2232,
+      "hits": 115,
+      "hs": 1,
+      "k": 14,
+      "kast": 0.657,
+      "multi": [
+        0,
+        0,
+        2,
+        0,
+        1,
+        0
+      ],
+      "name": "Bot 3",
+      "od": 15,
+      "ok": 3,
+      "rating": 0.62,
+      "rounds": 35,
+      "shots": 273,
+      "squad": 0,
+      "td": 14,
+      "tk": 0
+    },
+    {
+      "a": 9,
+      "adr": 49.429,
+      "clutches": [],
+      "d": 25,
+      "dmg": 1730,
+      "hits": 91,
+      "hs": 3,
+      "k": 19,
+      "kast": 0.686,
+      "multi": [
+        0,
+        0,
+        5,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 4",
+      "od": 9,
+      "ok": 9,
+      "rating": 0.87,
+      "rounds": 35,
+      "shots": 260,
+      "squad": 1,
+      "td": 9,
+      "tk": 1
+    },
+    {
+      "a": 6,
+      "adr": 47.657,
+      "clutches": [],
+      "d": 25,
+      "dmg": 1668,
+      "hits": 97,
+      "hs": 1,
+      "k": 13,
+      "kast": 0.514,
+      "multi": [
+        0,
+        0,
+        1,
+        1,
+        0,
+        0
+      ],
+      "name": "Bot 5",
+      "od": 7,
+      "ok": 1,
+      "rating": 0.67,
+      "rounds": 35,
+      "shots": 305,
+      "squad": 0,
+      "td": 3,
+      "tk": 1
+    },
+    {
+      "a": 8,
+      "adr": 59.629,
+      "clutches": [],
+      "d": 28,
+      "dmg": 2087,
+      "hits": 111,
+      "hs": 0,
+      "k": 11,
+      "kast": 0.543,
+      "multi": [
+        0,
+        0,
+        4,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 6",
+      "od": 2,
+      "ok": 2,
+      "rating": 0.75,
+      "rounds": 35,
+      "shots": 329,
+      "squad": 1,
+      "td": 5,
+      "tk": 1
+    },
+    {
+      "a": 4,
+      "adr": 73.943,
+      "clutches": [
+        [
+          3,
+          3,
+          2
+        ],
+        [
+          4,
+          3,
+          0
+        ],
+        [
+          5,
+          1,
+          0
+        ]
+      ],
+      "d": 10,
+      "dmg": 2588,
+      "hits": 137,
+      "hs": 3,
+      "k": 24,
+      "kast": 0.8,
+      "multi": [
+        0,
+        0,
+        4,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 7",
+      "od": 1,
+      "ok": 1,
+      "rating": 1.31,
+      "rounds": 35,
+      "shots": 318,
+      "squad": 0,
+      "td": 0,
+      "tk": 4
+    },
+    {
+      "a": 6,
+      "adr": 60.943,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          3,
+          3,
+          1
+        ],
+        [
+          4,
+          3,
+          0
+        ],
+        [
+          5,
+          2,
+          0
+        ]
+      ],
+      "d": 14,
+      "dmg": 2133,
+      "hits": 114,
+      "hs": 7,
+      "k": 21,
+      "kast": 0.743,
+      "multi": [
+        0,
+        0,
+        2,
+        2,
+        0,
+        0
+      ],
+      "name": "Bot 8",
+      "od": 0,
+      "ok": 5,
+      "rating": 1.24,
+      "rounds": 35,
+      "shots": 281,
+      "squad": 1,
+      "td": 1,
+      "tk": 4
+    },
+    {
+      "a": 1,
+      "adr": 56.686,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          4,
+          1,
+          0
+        ],
+        [
+          5,
+          2,
+          0
+        ]
+      ],
+      "d": 17,
+      "dmg": 1984,
+      "hits": 94,
+      "hs": 0,
+      "k": 16,
+      "kast": 0.629,
+      "multi": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 9",
+      "od": 0,
+      "ok": 1,
+      "rating": 0.96,
+      "rounds": 35,
+      "shots": 195,
+      "squad": 0,
+      "td": 1,
+      "tk": 0
+    },
+    {
+      "a": 1,
+      "adr": 53.657,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          4,
+          3,
+          0
+        ]
+      ],
+      "d": 21,
+      "dmg": 1878,
+      "hits": 86,
+      "hs": 1,
+      "k": 16,
+      "kast": 0.6,
+      "multi": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 10",
+      "od": 1,
+      "ok": 1,
+      "rating": 0.89,
+      "rounds": 35,
+      "shots": 232,
+      "squad": 1,
+      "td": 3,
+      "tk": 1
+    }
+  ],
+  "rounds": [
+    [
+      1,
+      "defense",
+      "TimeExpired",
+      16640
+    ],
+    [
+      2,
+      "defense",
+      "TimeExpired",
+      33920
+    ],
+    [
+      3,
+      "defense",
+      "AttackersEliminated",
+      37265
+    ],
+    [
+      4,
+      "defense",
+      "TimeExpired",
+      54545
+    ],
+    [
+      5,
+      "defense",
+      "AttackersEliminated",
+      57942
+    ],
+    [
+      6,
+      "defense",
+      "TimeExpired",
+      75222
+    ],
+    [
+      7,
+      "defense",
+      "TimeExpired",
+      92502
+    ],
+    [
+      8,
+      "defense",
+      "TimeExpired",
+      109782
+    ],
+    [
+      9,
+      "defense",
+      "TimeExpired",
+      127062
+    ],
+    [
+      10,
+      "defense",
+      "AttackersEliminated",
+      130328
+    ],
+    [
+      11,
+      "defense",
+      "AttackersEliminated",
+      134198
+    ],
+    [
+      12,
+      "defense",
+      "AttackersEliminated",
+      139241
+    ],
+    [
+      13,
+      "defense",
+      "TimeExpired",
+      156521
+    ],
+    [
+      14,
+      "defense",
+      "AttackersEliminated",
+      159988
+    ],
+    [
+      15,
+      "defense",
+      "TimeExpired",
+      177268
+    ],
+    [
+      16,
+      "defense",
+      "TimeExpired",
+      196468
+    ],
+    [
+      17,
+      "defense",
+      "AttackersEliminated",
+      200738
+    ],
+    [
+      18,
+      "defense",
+      "AttackersEliminated",
+      203867
+    ],
+    [
+      19,
+      "defense",
+      "AttackersEliminated",
+      208443
+    ],
+    [
+      20,
+      "defense",
+      "AttackersEliminated",
+      212943
+    ],
+    [
+      21,
+      "defense",
+      "AttackersEliminated",
+      216224
+    ],
+    [
+      22,
+      "defense",
+      "TimeExpired",
+      233504
+    ],
+    [
+      23,
+      "defense",
+      "AttackersEliminated",
+      236644
+    ],
+    [
+      24,
+      "defense",
+      "TimeExpired",
+      253924
+    ],
+    [
+      25,
+      "defense",
+      "TimeExpired",
+      271204
+    ],
+    [
+      26,
+      "defense",
+      "TimeExpired",
+      288484
+    ],
+    [
+      27,
+      "defense",
+      "TimeExpired",
+      305764
+    ],
+    [
+      28,
+      "defense",
+      "AttackersEliminated",
+      309335
+    ],
+    [
+      29,
+      "defense",
+      "AttackersEliminated",
+      313203
+    ],
+    [
+      30,
+      "defense",
+      "AttackersEliminated",
+      316680
+    ],
+    [
+      31,
+      "defense",
+      "TimeExpired",
+      333960
+    ],
+    [
+      32,
+      "defense",
+      "TimeExpired",
+      351240
+    ],
+    [
+      33,
+      "defense",
+      "TimeExpired",
+      368520
+    ],
+    [
+      34,
+      "defense",
+      "TimeExpired",
+      387720
+    ],
+    [
+      35,
+      "attack",
+      "DefendersEliminated",
+      391184
+    ]
+  ],
+  "score": [
+    19,
+    16
+  ],
+  "ticks": 391824
+}

@@ -1,0 +1,27 @@
+[package]
+name = "ps-analytics"
+description = "Project S match analysis: re-simulates a replay, derives statistics, highlights and the web replay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+ps-replay.workspace = true
+ps-sim-core.workspace = true
+ps-weapons.workspace = true
+ps-rules.workspace = true
+ps-sim.workspace = true
+ps-sim-net.workspace = true
+glam.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

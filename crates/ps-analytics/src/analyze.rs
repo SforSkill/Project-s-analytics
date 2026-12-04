@@ -1,0 +1,236 @@
+//! Entry point: re-simulates a `.psrp` replay and produces the analysis.
+
+use crate::collect::{Collector, mode_name};
+use crate::highlights::{Highlight, highlights};
+use crate::model::*;
+use crate::rating::{Rating, rating};
+use crate::stats::{PlayerStats, player_stats};
+use crate::validate::{Validation, validate};
+use crate::webreplay::{Chunk, chunks};
+use ps_replay::ReplayReader;
+use ps_sim::level::Level;
+use ps_sim::sim::Sim;
+use ps_sim::{GameData, GameEvent};
+use ps_sim_core::MAX_PLAYERS;
+use ps_sim_core::cmd::UserCmd;
+use ps_sim_net::record::{ReplayFrame, ReplayHeader, apply, state_hash};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AnalyzeError {
+    #[error("replay: {0}")]
+    Replay(String),
+    #[error(
+        "game data differ from the recording (fingerprint {recorded:016x}, loaded {loaded:016x})"
+    )]
+    Fingerprint { recorded: u64, loaded: u64 },
+    #[error("simulation: {0}")]
+    Sim(String),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Track sampling interval in ticks (4 = 32 Hz at 128 ticks/s).
+    pub sample_every: u32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { sample_every: 4 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerEntry {
+    #[serde(flatten)]
+    pub info: PlayerInfo,
+    pub stats: PlayerStats,
+    pub rating: Option<Rating>,
+}
+
+/// The public analysis of a match (`match.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchDocument {
+    pub meta: MatchMeta,
+    pub players: Vec<PlayerEntry>,
+    pub rounds: Vec<RoundLog>,
+    pub kills: Vec<KillRec>,
+    pub bomb: Vec<BombRec>,
+    pub grenades: Vec<GrenadeRec>,
+    pub flashes: Vec<FlashRec>,
+    pub buys: Vec<BuyRec>,
+    pub highlights: Vec<Highlight>,
+    pub weapons: Vec<String>,
+    pub validation: Validation,
+    /// Web replay chunks: (round, first tick, last tick, file name, bytes).
+    pub replay: Vec<ReplayChunkRef>,
+    pub track_every: u32,
+    pub final_state_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplayChunkRef {
+    pub round: u16,
+    pub first_tick: u32,
+    pub last_tick: u32,
+    pub file: String,
+    pub bytes: usize,
+}
+
+pub struct Analysis {
+    pub document: MatchDocument,
+    pub log: MatchLog,
+    pub chunks: Vec<Chunk>,
+    /// Shots are kept out of `match.json` (size): written apart.
+    pub shots: Vec<ShotRec>,
+    pub damages: Vec<DamageRec>,
+}
+
+pub fn match_id(replay: &[u8]) -> String {
+    let h = Sha256::digest(replay);
+    h.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn analyze(
+    data: Arc<GameData>,
+    replay: &[u8],
+    opts: Options,
+) -> Result<Analysis, AnalyzeError> {
+    let mut r = ReplayReader::open(replay).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
+    let header: ReplayHeader =
+        ps_sim_net::proto::decode(&r.header).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
+    if header.data_fingerprint != data.fingerprint() {
+        return Err(AnalyzeError::Fingerprint {
+            recorded: header.data_fingerprint,
+            loaded: data.fingerprint(),
+        });
+    }
+    let def = data
+        .maps
+        .get(&header.map)
+        .ok_or_else(|| AnalyzeError::Sim(format!("unknown map {}", header.map)))?
+        .clone();
+    let level = Arc::new(
+        Level::build(def, &data.materials, &data.movement)
+            .map_err(|e| AnalyzeError::Sim(e.to_string()))?,
+    );
+    let mut sim = Sim::new(
+        data,
+        level,
+        header.rules.clone(),
+        header.sim.clone(),
+        header.seed,
+    )
+    .map_err(AnalyzeError::Sim)?;
+    let mut col = Collector::new(&sim, opts.sample_every);
+    let mut cmds: Vec<Option<UserCmd>> = (0..MAX_PLAYERS).map(|_| None).collect();
+    let mut humans = 0usize;
+    let step = |sim: &mut Sim, cmds: &mut Vec<Option<UserCmd>>, col: &mut Collector| {
+        sim.step(cmds);
+        let (events, shots): (Vec<GameEvent>, _) = sim.drain();
+        col.on_tick(sim, &events, &shots);
+    };
+    while let Some(f) = r.next_frame() {
+        let frame: ReplayFrame =
+            ps_sim_net::proto::decode(&f).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
+        while sim.tick < frame.tick {
+            step(&mut sim, &mut cmds, &mut col);
+        }
+        if frame.inputs.is_empty() && frame.cmds.is_empty() {
+            continue;
+        }
+        for i in &frame.inputs {
+            if let ps_sim_net::record::SimInput::Join { bot: false, .. } = i {
+                humans += 1;
+            }
+            apply(&mut sim, i).map_err(AnalyzeError::Sim)?;
+        }
+        for (slot, c) in frame.cmds {
+            if let Some(x) = cmds.get_mut(slot as usize) {
+                *x = Some(c);
+            }
+        }
+        step(&mut sim, &mut cmds, &mut col);
+    }
+    let truncated = r.truncated;
+    let final_hash = state_hash(&sim);
+    let log = col.finish(&sim);
+    let score = sim.rules.scores;
+    let finished = sim.rules.phase == ps_rules::Phase::GameOver;
+    let winner_squad = if !finished || score[0] == score[1] {
+        None
+    } else if score[0] > score[1] {
+        Some(0)
+    } else {
+        Some(1)
+    };
+    let meta = MatchMeta {
+        match_id: match_id(replay),
+        analysis_version: ANALYSIS_VERSION,
+        game_version: header.game_version.clone(),
+        map: header.map.clone(),
+        profile: header.profile.clone(),
+        mode: mode_name(sim.mode()).into(),
+        tick_rate: sim.rate.0,
+        seed: header.seed,
+        data_fingerprint: format!("{:016x}", header.data_fingerprint),
+        started_unix: header.started_unix,
+        ticks: sim.tick,
+        duration_s: sim.tick as f64 / sim.rate.0 as f64,
+        bots_only: humans == 0,
+        truncated,
+        score,
+        winner_squad,
+        finished,
+    };
+    let chunks = chunks(&log);
+    let clamped = chunks.iter().map(|c| c.clamped).sum();
+    let validation = validate(&log, &meta, clamped);
+    let stats = player_stats(&log);
+    let players = log
+        .players
+        .iter()
+        .cloned()
+        .zip(stats)
+        .map(|(info, stats)| PlayerEntry {
+            rating: rating(&stats),
+            info,
+            stats,
+        })
+        .collect();
+    let replay_refs = chunks
+        .iter()
+        .map(|c| ReplayChunkRef {
+            round: c.round,
+            first_tick: c.first_tick,
+            last_tick: c.last_tick,
+            file: format!("r{:02}.pswr", c.round),
+            bytes: c.bytes.len(),
+        })
+        .collect();
+    let document = MatchDocument {
+        meta,
+        players,
+        rounds: log.rounds.clone(),
+        kills: log.kills.clone(),
+        bomb: log.bomb.clone(),
+        grenades: log.grenades.clone(),
+        flashes: log.flashes.clone(),
+        buys: log.buys.clone(),
+        highlights: highlights(&log),
+        weapons: log.weapons.clone(),
+        validation,
+        replay: replay_refs,
+        track_every: log.track.every,
+        final_state_hash: format!("{final_hash:016x}"),
+    };
+    Ok(Analysis {
+        shots: log.shots.clone(),
+        damages: log.damages.clone(),
+        document,
+        log,
+        chunks,
+    })
+}

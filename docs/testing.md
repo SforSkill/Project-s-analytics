@@ -1,0 +1,24 @@
+# Tests
+
+| Fichier | Contenu |
+|---|---|
+| `crates/ps-analytics/tests/formulas.rs` | Formules sur des journaux construits à la main : trades (fenêtre 4,9 s / 5,1 s), KAST, ADR, K/D sans mort, ouvertures, team kills, clutchs, ratios vides, S-Rating (joueur de référence = 1,00 ; contribution > kills), format `PSWR` (aller-retour, précision, refus d'un fichier tronqué, coordonnées hors plage signalées) |
+| `crates/ps-analytics/tests/golden.rs` | Jeu de référence : deux matchs complets de 10 bots enregistrés avec `ps-analyze record-bots --seed 7` (`de_foundry`, `aim_redline_ps`), contenu v0.5.0. Vérifie toutes les validations croisées, compare le résumé à `tests/golden/*.expected.json`, vérifie l'idempotence (deux analyses = même document) et la fidélité de la piste web |
+
+```sh
+PS_CONTENT_DIR=../Project-s-content cargo test --workspace --release --locked
+```
+
+## Mettre à jour le jeu de référence
+
+Obligatoire quand `.content-version` ou la version de Project-s-simulation change (l'empreinte des données change, l'analyse refuse les anciens replays) :
+
+```sh
+for m in de_foundry aim_redline_ps; do
+  cargo run --release -p ps-analyze -- record-bots --map $m --bots 10 --seed 7 --out tests/golden/$m-s7.psrp
+done
+UPDATE_GOLDEN=1 cargo test --release --test golden
+git diff tests/golden/   # relire : chaque écart doit s'expliquer par le changement de version
+```
+
+Ces matchs sont des matchs de **bots** : données de test et de développement, jamais présentées comme des joueurs réels.

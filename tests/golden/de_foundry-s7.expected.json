@@ -1,0 +1,599 @@
+{
+  "highlights": [
+    [
+      "multi_kill",
+      6,
+      11,
+      4
+    ],
+    [
+      "multi_kill",
+      8,
+      1,
+      3
+    ],
+    [
+      "multi_kill",
+      0,
+      2,
+      3
+    ],
+    [
+      "multi_kill",
+      6,
+      3,
+      3
+    ],
+    [
+      "multi_kill",
+      5,
+      5,
+      3
+    ],
+    [
+      "multi_kill",
+      6,
+      6,
+      3
+    ],
+    [
+      "multi_kill",
+      0,
+      7,
+      3
+    ],
+    [
+      "multi_kill",
+      1,
+      18,
+      3
+    ],
+    [
+      "multi_kill",
+      2,
+      19,
+      3
+    ],
+    [
+      "multi_kill",
+      5,
+      20,
+      3
+    ],
+    [
+      "multi_kill",
+      5,
+      22,
+      3
+    ],
+    [
+      "clutch",
+      7,
+      7,
+      2
+    ]
+  ],
+  "kills": 150,
+  "map": "de_foundry",
+  "match_id": "98d5dc7b5662a8297d665aa492f0b4f3",
+  "players": [
+    {
+      "a": 4,
+      "adr": 99.818,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          1,
+          0
+        ]
+      ],
+      "d": 13,
+      "dmg": 2196,
+      "hits": 96,
+      "hs": 3,
+      "k": 22,
+      "kast": 0.864,
+      "multi": [
+        0,
+        0,
+        5,
+        2,
+        0,
+        0
+      ],
+      "name": "Bot 1",
+      "od": 1,
+      "ok": 3,
+      "rating": 1.39,
+      "rounds": 22,
+      "shots": 149,
+      "squad": 0,
+      "td": 4,
+      "tk": 4
+    },
+    {
+      "a": 2,
+      "adr": 54.227,
+      "clutches": [
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          4,
+          2,
+          0
+        ],
+        [
+          5,
+          1,
+          0
+        ]
+      ],
+      "d": 19,
+      "dmg": 1193,
+      "hits": 57,
+      "hs": 4,
+      "k": 13,
+      "kast": 0.545,
+      "multi": [
+        0,
+        0,
+        3,
+        1,
+        0,
+        0
+      ],
+      "name": "Bot 2",
+      "od": 0,
+      "ok": 1,
+      "rating": 0.86,
+      "rounds": 22,
+      "shots": 87,
+      "squad": 1,
+      "td": 3,
+      "tk": 2
+    },
+    {
+      "a": 7,
+      "adr": 105.091,
+      "clutches": [],
+      "d": 11,
+      "dmg": 2312,
+      "hits": 77,
+      "hs": 12,
+      "k": 21,
+      "kast": 1.0,
+      "multi": [
+        0,
+        0,
+        6,
+        1,
+        0,
+        0
+      ],
+      "name": "Bot 3",
+      "od": 2,
+      "ok": 4,
+      "rating": 1.4,
+      "rounds": 22,
+      "shots": 140,
+      "squad": 0,
+      "td": 6,
+      "tk": 1
+    },
+    {
+      "a": 4,
+      "adr": 54.636,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          3,
+          1,
+          0
+        ]
+      ],
+      "d": 18,
+      "dmg": 1202,
+      "hits": 65,
+      "hs": 3,
+      "k": 8,
+      "kast": 0.364,
+      "multi": [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 4",
+      "od": 2,
+      "ok": 0,
+      "rating": 0.66,
+      "rounds": 22,
+      "shots": 102,
+      "squad": 1,
+      "td": 0,
+      "tk": 1
+    },
+    {
+      "a": 2,
+      "adr": 65.5,
+      "clutches": [
+        [
+          4,
+          1,
+          0
+        ]
+      ],
+      "d": 11,
+      "dmg": 1441,
+      "hits": 58,
+      "hs": 5,
+      "k": 12,
+      "kast": 0.727,
+      "multi": [
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 5",
+      "od": 0,
+      "ok": 3,
+      "rating": 1.15,
+      "rounds": 22,
+      "shots": 105,
+      "squad": 0,
+      "td": 2,
+      "tk": 3
+    },
+    {
+      "a": 3,
+      "adr": 82.136,
+      "clutches": [
+        [
+          4,
+          1,
+          0
+        ],
+        [
+          5,
+          4,
+          0
+        ]
+      ],
+      "d": 19,
+      "dmg": 1807,
+      "hits": 86,
+      "hs": 3,
+      "k": 17,
+      "kast": 0.545,
+      "multi": [
+        0,
+        0,
+        2,
+        3,
+        0,
+        0
+      ],
+      "name": "Bot 6",
+      "od": 1,
+      "ok": 1,
+      "rating": 0.99,
+      "rounds": 22,
+      "shots": 142,
+      "squad": 1,
+      "td": 3,
+      "tk": 3
+    },
+    {
+      "a": 3,
+      "adr": 106.409,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ]
+      ],
+      "d": 11,
+      "dmg": 2341,
+      "hits": 98,
+      "hs": 8,
+      "k": 24,
+      "kast": 0.773,
+      "multi": [
+        0,
+        0,
+        5,
+        2,
+        1,
+        0
+      ],
+      "name": "Bot 7",
+      "od": 3,
+      "ok": 5,
+      "rating": 1.44,
+      "rounds": 22,
+      "shots": 147,
+      "squad": 0,
+      "td": 2,
+      "tk": 3
+    },
+    {
+      "a": 3,
+      "adr": 49.727,
+      "clutches": [
+        [
+          1,
+          1,
+          1
+        ],
+        [
+          2,
+          1,
+          0
+        ]
+      ],
+      "d": 17,
+      "dmg": 1094,
+      "hits": 56,
+      "hs": 2,
+      "k": 7,
+      "kast": 0.5,
+      "multi": [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 8",
+      "od": 9,
+      "ok": 3,
+      "rating": 0.6,
+      "rounds": 22,
+      "shots": 91,
+      "squad": 1,
+      "td": 0,
+      "tk": 1
+    },
+    {
+      "a": 4,
+      "adr": 57.909,
+      "clutches": [
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          4,
+          1,
+          0
+        ]
+      ],
+      "d": 10,
+      "dmg": 1274,
+      "hits": 43,
+      "hs": 3,
+      "k": 14,
+      "kast": 0.864,
+      "multi": [
+        0,
+        0,
+        1,
+        1,
+        0,
+        0
+      ],
+      "name": "Bot 9",
+      "od": 0,
+      "ok": 1,
+      "rating": 1.21,
+      "rounds": 22,
+      "shots": 81,
+      "squad": 0,
+      "td": 3,
+      "tk": 6
+    },
+    {
+      "a": 2,
+      "adr": 41.045,
+      "clutches": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          2,
+          0
+        ],
+        [
+          5,
+          1,
+          0
+        ]
+      ],
+      "d": 20,
+      "dmg": 903,
+      "hits": 38,
+      "hs": 1,
+      "k": 11,
+      "kast": 0.5,
+      "multi": [
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "name": "Bot 10",
+      "od": 4,
+      "ok": 1,
+      "rating": 0.65,
+      "rounds": 22,
+      "shots": 87,
+      "squad": 1,
+      "td": 3,
+      "tk": 2
+    }
+  ],
+  "rounds": [
+    [
+      1,
+      "attack",
+      "DefendersEliminated",
+      7577
+    ],
+    [
+      2,
+      "attack",
+      "DefendersEliminated",
+      14091
+    ],
+    [
+      3,
+      "attack",
+      "DefendersEliminated",
+      22746
+    ],
+    [
+      4,
+      "attack",
+      "DefendersEliminated",
+      28958
+    ],
+    [
+      5,
+      "defense",
+      "BombDefused",
+      36312
+    ],
+    [
+      6,
+      "attack",
+      "DefendersEliminated",
+      44844
+    ],
+    [
+      7,
+      "defense",
+      "BombDefused",
+      52956
+    ],
+    [
+      8,
+      "attack",
+      "DefendersEliminated",
+      60179
+    ],
+    [
+      9,
+      "attack",
+      "DefendersEliminated",
+      65566
+    ],
+    [
+      10,
+      "attack",
+      "DefendersEliminated",
+      74350
+    ],
+    [
+      11,
+      "attack",
+      "DefendersEliminated",
+      83276
+    ],
+    [
+      12,
+      "attack",
+      "DefendersEliminated",
+      92505
+    ],
+    [
+      13,
+      "attack",
+      "DefendersEliminated",
+      99889
+    ],
+    [
+      14,
+      "defense",
+      "BombDefused",
+      106990
+    ],
+    [
+      15,
+      "attack",
+      "DefendersEliminated",
+      115158
+    ],
+    [
+      16,
+      "attack",
+      "DefendersEliminated",
+      125109
+    ],
+    [
+      17,
+      "attack",
+      "DefendersEliminated",
+      133391
+    ],
+    [
+      18,
+      "attack",
+      "DefendersEliminated",
+      141184
+    ],
+    [
+      19,
+      "defense",
+      "BombDefused",
+      148427
+    ],
+    [
+      20,
+      "defense",
+      "BombDefused",
+      158329
+    ],
+    [
+      21,
+      "defense",
+      "AttackersEliminated",
+      162338
+    ],
+    [
+      22,
+      "defense",
+      "BombDefused",
+      171301
+    ]
+  ],
+  "score": [
+    16,
+    6
+  ],
+  "ticks": 171941
+}

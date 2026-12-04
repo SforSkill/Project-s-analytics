@@ -1,0 +1,10 @@
+# Offline match analysis: never graphics, client code, async runtime, HTTP client or database driver.
+# The analysis library itself is pure (no file or network I/O): only the CLI touches files.
+[rules."*"]
+forbid = ["bevy*", "wgpu*", "winit", "egui*", "ps-engine*", "ps-netclient", "ps-client", "tokio", "reqwest", "sqlx*", "postgres*", "diesel*"]
+
+[rules."ps-analytics"]
+internal = ["ps-replay", "ps-sim-core", "ps-weapons", "ps-rules", "ps-sim", "ps-sim-net"]
+
+[rules."ps-analyze"]
+internal = ["ps-analytics", "ps-sim-core", "ps-rules", "ps-sim", "ps-sim-net"]

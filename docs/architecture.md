@@ -1,0 +1,72 @@
+# Architecture de l'analyse des matchs
+
+État au 04/12/2026. Les mesures citées sont dans [benchmarks.md](benchmarks.md).
+
+## 1. Audit de l'existant (ce qui sert de fondation)
+
+| Élément | Où | État constaté |
+|---|---|---|
+| Conteneur de replay `PSRP` v1 | Project-s-protocol `ps-replay` | Trames auto-vérifiées (FNV-1a), fichier coupé lisible jusqu'à la dernière trame complète |
+| Enregistrement des entrées | Project-s-simulation `ps_sim_net::record` | En-tête (version, carte, règles, graine, empreinte des données) + entrées par tick (commandes joueurs, arrivées/départs, achats, admin). Relecture (`play`) testée dans `replay_reproduces_the_match` |
+| Enregistrement côté serveur | Project-s-server `server.rs` (`--replays DIR`) | Actif dans `deploy/systemd`, `deploy/docker`, et dans Project-s-infra (Compose, Helm, Agones). Le serveur embarqué du client enregistre aussi |
+| Événements de simulation | `ps_sim::GameEvent` | Tir, dégâts, kill (arme, headshot, pénétration, assistant), spawn, grenades, smoke, flash, feu, bombe (plant/defuse/explosion/drop/pickup, début de plant/defuse), phases de round, fin de round (raison, MVP), fin de match, pas, saut, atterrissage, rechargement, zoom, achat, chat |
+| Rapport de tir | `ps_sim::ShotReport` | Origine, direction, angles, recul, indice de spray, dispersion, vitesse et contact au sol au tir, rembobinage (lag compensation), surfaces traversées, impact (victime, zone, distance, dégâts) |
+| Compteurs | `Player::stats` | kills, morts, assists, headshots, dégâts, tirs, touches, MVP, score |
+| Visibilité | `Sim::visible(a, b)`, `ps-visibility` (serveur, PIM) | Ligne de vue géométrique ; PIM pour ne pas divulguer les positions cachées |
+| Contrats back-end | `ps-core-protocol` | `MatchResult`, `PlayerResult`, événements `MATCH_*` avec idempotence par `match_id` ; **aucun service ne les implémente** (Project-s-core est prévu, pas créé) |
+| Site | Project-s-website (Laravel 13, Inertia, React 19, SSR) | Site vitrine sans base de données ni comptes ; plans SVG des cartes générés depuis le contenu (coordonnées monde X/Z) |
+
+Conséquences :
+1. **Aucune instrumentation supplémentaire n'est nécessaire dans la boucle de jeu** pour l'essentiel des statistiques : tout est reconstruit par re-simulation.
+2. Les comptes, le matchmaking, l'Elo/MMR et les résultats officiels **n'existent pas encore** : ils dépendent de Project-s-core. Ce dépôt n'invente ni comptes ni classement ; il produit les données qu'un Core consommera.
+
+## 2. Choix du replay : entrées + re-simulation, sorties dérivées en snapshots
+
+| Approche | Fidélité | Coût serveur | Recherche temporelle | Compatibilité entre versions |
+|---|---|---|---|---|
+| Entrées seules (existant) | Exacte tant que les données et le code sont identiques (vérifié : hachage d'état final identique, et ici compteurs dérivés = compteurs de la simulation) | Minimal (déjà en place) | Lente (re-simulation depuis le début) | Nulle si le code ou les données changent |
+| Snapshots autoritaires enregistrés par le serveur | Exacte | Plus élevé (état complet par tick) | Rapide | Bonne |
+| **Hybride retenu** | Exacte : les snapshots sont produits par re-simulation | **Inchangé** | Rapide (piste `PSWR` par round) | Bonne : une fois analysé, le match ne dépend plus de la version du jeu |
+
+Le serveur continue d'enregistrer les entrées ; l'analyse, faite avec **la même version** de la simulation et des données, produit une piste d'états échantillonnés (`PSWR`) et un journal d'événements (`match.json`). Ces sorties sont autonomes : un match analysé reste lisible après une mise à jour du jeu, sans re-simuler.
+
+Politique de compatibilité :
+- `ps-analytics` dépend de Project-s-simulation au tag utilisé par le jeu livré (aujourd'hui v0.3.0, client 0.1.0-alpha.8, contenu v0.5.0).
+- L'analyse refuse un replay dont l'empreinte des données diffère (`AnalyzeError::Fingerprint`) : pas de résultat faux silencieux.
+- À chaque changement de version de la simulation, les replays en attente doivent être analysés par un binaire `ps-analyze` de l'ancienne version (on conserve un binaire par version de simulation ; à automatiser dans le worker).
+- Les sorties portent `analysis_version`, `game_version`, `data_fingerprint`.
+
+## 3. Pipeline post-match
+
+```text
+1 serveur : fin du match ─► recorder.finish() ─► fichier .psrp fermé
+2 transfert : .psrp ─► stockage objet (clé = match_id = SHA-256 du fichier)        [à faire : Core / infra]
+3 job : ps-analyze analyze <psrp> --out <dir>  (un worker, hors des serveurs de jeu)
+4       re-simulation ─► collecte ─► stats ─► S-Rating ─► highlights ─► validation
+5       écriture atomique : chunks PSWR, shots.json, damage.json, puis match.json en dernier
+6 publication : le site lit <dir>/<match_id>/match.json et sert les chunks
+```
+
+États d'un match (à porter par le futur Core ; `match.json` contient déjà ce qu'il faut pour les déterminer) :
+`recording → uploaded → analysing → analysed` (validation OK) | `analysed_with_warnings` (validation en échec : affiché avec avertissement, exclu des agrégats) | `failed` (`AnalyzeError`, nouvelle tentative possible) | `incompatible` (empreinte).
+
+Fiabilité :
+- **Idempotence** : `match_id` = SHA-256 du fichier ; ré-analyser le même fichier donne un document identique octet pour octet (testé dans `tests/golden.rs`).
+- **Écriture atomique** : chaque fichier est écrit dans un `.tmp` puis renommé ; `match.json` est écrit en dernier, sa présence signifie « dossier complet ».
+- **Fichier coupé** (crash serveur) : analysé jusqu'à la dernière trame complète, `meta.truncated = true`, vérification `complete_file` en échec.
+
+## 4. Stockage (proposition, à valider avec le Core)
+
+- Replays `.psrp` : stockage objet compatible S3, compressés zstd (mesure : 52,7 Mo bruts → 12,3 Mo pour 10 joueurs pendant 22 min).
+- Sorties d'analyse : stockage objet ou disque servi par nginx avec compression ; ~1,1 Mo gzip par match de 22 rounds.
+- Agrégats (profils, méta) : PostgreSQL du Core, alimenté depuis `match.json`. ClickHouse seulement si les volumes le justifient.
+
+## 5. Ce que l'analyse ne fait pas (encore)
+
+- Pas de comptes : un joueur est identifié par son slot et son pseudo dans le match. Le lien avec un `AccountId` viendra du Core (le serveur officiel connaîtra le ticket du joueur).
+- Pas de vue « informations accessibles au joueur » : `Sim::visible` permet de la calculer ; non implémentée dans cette version.
+- Statistiques non disponibles faute d'événement : voir [data-matrix.md](data-matrix.md#événements-manquants).
+
+## 6. Point d'attention relevé sur le serveur
+
+Dans `Project-s-server/crates/ps-server/src/server.rs`, `recorder.step()` (encodage postcard + `BufWriter` de 8 Kio) s'exécute dans le thread du tick, **avant** le début de la mesure `t0` du tick : son coût n'apparaît donc pas dans les statistiques de tick. Avec 10 joueurs humains, ~307 octets par tick sont écrits, soit un appel système `write` tous les ~27 ticks. Recommandation : mesurer ce coût, puis déplacer l'écriture vers un thread dédié alimenté par une file bornée (pertes comptées dans l'en-tête de fin), sans changer le format.

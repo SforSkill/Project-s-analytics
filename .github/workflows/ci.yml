@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    uses: SforSkill/Project-s-docs/.github/workflows/rust.yml@v0.2.0
+    with:
+      tools-ref: v0.2.0
+      # Golden replays are re-simulated with Project-s-content at .content-version.
+      content: true
+      # Offline tool run on Linux workers only.
+      windows: false
+      # The real CLI on the golden replay: analysis, validation and output files.
+      release-check: "cargo run --release --locked -p ps-analyze -- analyze tests/golden/de_foundry-s7.psrp --data \"$PS_CONTENT_DIR\" --out target/ci-out"
