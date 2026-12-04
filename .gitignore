@@ -1,0 +1,10 @@
+/target
+/dist
+/replays
+*.psrp
+!/tests/golden/*.psrp
+.git/ai-logs/
+/Project-s-content
+.env
+*.pem
+*.key
