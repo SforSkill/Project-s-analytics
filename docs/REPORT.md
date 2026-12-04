@@ -11,7 +11,7 @@
   - les pages `/matches` du site, avec un replay 2D dans le navigateur.
 - **Non livré** :
   - comptes, Elo, équipes et esport : Project-s-core n'existe pas ;
-  - viewer 3D, académie et méta ; le coach existe en version 0.1 (règles déterministes, [coach.md](coach.md)) ;
+  - académie et méta ; le viewer 3D existe en version schématique ([Project-s-website#6](https://github.com/SforSkill/Project-s-website/pull/6)) ; le coach existe en version 0.1 (règles déterministes, [coach.md](coach.md)) ;
   - benchmark concurrentiel approfondi : une première version, à partir de sources publiques, est dans [competitive-benchmark.md](competitive-benchmark.md).
 - **Rien n'est mergé.** Quatre PR sont ouvertes, avec une CI verte sur chacune.
 
@@ -24,7 +24,8 @@
 | 3 | [Project-s-simulation#8](https://github.com/SforSkill/Project-s-simulation/pull/8) | Tous les appels trigonométriques et exponentiels passent par DetMath (hitreg, sensibilité, IA des bots, dispersion, dégâts) | Remplacer l'épinglage par révision (`7c7a873`) par le tag `v0.2.0` ; publier la simulation 0.4.0 |
 | 4 | — | Client et serveur sur la simulation 0.4.0 | Nécessaire pour que les replays **enregistrés** soient analysables sur n'importe quelle machine |
 | 5 | [Project-s-analytics#1](https://github.com/SforSkill/Project-s-analytics/pull/1) | `ps-analytics`, `ps-analyze`, documentation, références | Ré-épingler sur les tags et régénérer les références si la simulation a changé ([testing.md](testing.md)) |
-| 6 | [Project-s-website#5](https://github.com/SforSkill/Project-s-website/pull/5) | Pages de match, replay 2D, routes de données | **Le merge sur `main` déploie en production** |
+| 6 | [Project-s-website#5](https://github.com/SforSkill/Project-s-website/pull/5) | Pages de match, replay 2D, conseils du coach, routes de données | **Le merge sur `main` déploie en production** |
+| 7 | [Project-s-website#6](https://github.com/SforSkill/Project-s-website/pull/6) | Vue 3D schématique du replay (empilée sur #5) | Inspecter le rendu à l'œil ; merger après #5 |
 
 La branche `exp/deterministic-math` de Project-s-analytics est identique à un commit de la PR #1 et peut être supprimée.
 
@@ -87,7 +88,7 @@ Une écriture disque sur un thread dédié a été prototypée et mesurée : moy
 | Comptes, profils, recherche de joueurs | Project-s-core n'existe pas ; le site n'a ni base de données ni comptes | Core (identité, `AccountId` relié au ticket serveur) |
 | Elo/MMR, classements, saisons | Même raison. Le S-Rating ne doit pas alimenter l'Elo sans validation | Core, matchmaking |
 | Équipes, tournois, esport | Même raison | Core |
-| Viewer 3D | Pas commencé | Pistes `PSWR` (prêtes), géométrie des cartes exportée pour le web |
+| Viewer 3D complet | Version schématique faite (website#6) : blocs de collision extrudés, joueurs à la taille du hull, smokes ; rendu non inspecté à l'œil | Géométrie détaillée des cartes exportée pour le web |
 | Replay Studio (montage, export vidéo) | Seuls les highlights sont détectés | Viewer, puis rendu |
 | Coach | Version 0.1 : 6 règles déterministes, avec échantillon et moments du replay ([coach.md](coach.md)) ; seuils non validés sur des matchs réels | Matchs humains pour revoir les seuils |
 | Académie | Pas commencée | Coach, contenus pédagogiques |
@@ -108,7 +109,7 @@ Comparaison avec ce qu'offrent les plateformes d'analyse de jeux tactiques. La c
 | Statistiques d'aim (première balle, vitesse au tir) | Oui, souvent estimées | Oui, calculées avec les règles exactes de la simulation |
 | Rating de performance | Oui, calibré sur des millions de matchs | Oui mais **non calibré** (0.1) |
 | Replay 2D web | Oui | Oui |
-| Replay 3D web | Chez certains | Non |
+| Replay 3D web | Chez certains | Schématique (blocs de collision), en PR |
 | Coach / conseils personnalisés | Oui | Version 0.1 : règles déterministes et explicables, sans calibrage |
 | Profils, historique, progression | Oui | Non (pas de comptes) |
 | Classement / Elo | Oui (souvent celui du jeu) | Non |
