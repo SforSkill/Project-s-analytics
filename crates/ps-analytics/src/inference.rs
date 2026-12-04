@@ -33,6 +33,10 @@ pub enum IntervalMethod {
     ClusterRatio,
     /// Distribution-free interval of a median from order statistics.
     OrderStatistic,
+    /// Student's t interval (xperiment: Welch, ABBA).
+    StudentT,
+    /// Seeded percentile bootstrap (xperiment::bootstrap_diff).
+    Bootstrap,
 }
 
 /// Wilson score interval of `k` successes out of `n` trials.

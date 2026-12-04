@@ -316,3 +316,465 @@ fn out_of_range_positions_are_reported() {
     let (_, _, _, clamped) = webreplay::encode(&track, 1, 0, 0);
     assert_eq!(clamped, 1);
 }
+
+// ------------------------------------------------------------- intelligence 0.1
+// Closed-form cases only: no human match exists yet to calibrate against.
+
+mod intelligence {
+    use super::player;
+    use ps_analytics::coach::{Coaching, Moment, Tip, TipKind};
+    use ps_analytics::dna::{self, Dna, DnaAxis, DnaCounts};
+    use ps_analytics::drills::{self, Exercise, Source};
+    use ps_analytics::experiment::*;
+    use ps_analytics::inference::{IntervalMethod, Reliability};
+    use ps_analytics::model::MatchMeta;
+    use ps_analytics::quality::{self, Lineage, Severity};
+    use ps_analytics::role::{self, Role, RoleCounts};
+    use ps_analytics::skills::{self, Criterion, CriterionStatus, Measure, Skill, Status};
+    use ps_analytics::validate::{Check, Validation};
+    use std::collections::BTreeMap;
+
+    fn close(a: f64, b: f64, tol: f64) {
+        assert!((a - b).abs() <= tol, "{a} vs {b}");
+    }
+
+    #[test]
+    fn special_functions_match_closed_forms() {
+        close(ln_gamma(5.0), 24f64.ln(), 1e-12);
+        close(ln_gamma(0.5), std::f64::consts::PI.sqrt().ln(), 1e-12);
+        close(ln_gamma(0.25).exp(), 3.625_609_908_221_908, 1e-11);
+        // I_x(1, 1) = x, I_x(2, 1) = x², I_½(a, a) = ½.
+        close(inc_beta(0.3, 1.0, 1.0), 0.3, 1e-14);
+        close(inc_beta(0.3, 2.0, 1.0), 0.09, 1e-14);
+        close(inc_beta(0.5, 7.5, 7.5), 0.5, 1e-13);
+        // Student: df = 1 is Cauchy, p = 1 − (2/π)·atan t; df = 2: p = 1 − t/√(2 + t²).
+        close(student_p(1.0, 1.0), 0.5, 1e-13);
+        close(
+            student_p(2.0, 1.0),
+            1.0 - 2.0 / std::f64::consts::PI * 2f64.atan(),
+            1e-13,
+        );
+        close(student_p(1.0, 2.0), 1.0 - 1.0 / 3f64.sqrt(), 1e-13);
+        close(
+            student_quantile(0.95, 1.0),
+            (0.475 * std::f64::consts::PI).tan(),
+            1e-9,
+        );
+        // df = 2: t = √(2 / (α(2 − α)) − 2) with α = 0.05.
+        close(
+            student_quantile(0.95, 2.0),
+            (2.0f64 / (0.05 * 1.95) - 2.0).sqrt(),
+            1e-9,
+        );
+    }
+
+    #[test]
+    fn welch_by_hand() {
+        // A: mean 3, var 2.5; B: mean 6, var 10. se² = 2.5/5 + 10/5 = 2.5.
+        // df = 2.5² / (0.5²/4 + 2²/4) = 6.25 / 1.0625.
+        let w = welch(
+            &[1.0, 2.0, 3.0, 4.0, 5.0],
+            &[2.0, 4.0, 6.0, 8.0, 10.0],
+            0.95,
+        )
+        .unwrap();
+        close(w.diff, 3.0, 1e-12);
+        close(w.se, 2.5f64.sqrt(), 1e-12);
+        close(w.df, 6.25 / 1.0625, 1e-12);
+        close(w.t, 3.0 / 2.5f64.sqrt(), 1e-12);
+        close(w.p, student_p(w.t, w.df), 0.0);
+        let q = student_quantile(0.95, w.df);
+        close(w.interval.lo, 3.0 - q * w.se, 1e-12);
+        assert_eq!(w.interval.method, IntervalMethod::StudentT);
+        assert!(
+            w.interval.lo < 0.0 && w.interval.hi > 0.0,
+            "p > 0.05: 0 inside"
+        );
+        // Not enough data, or no variance at all: no test.
+        assert!(welch(&[1.0], &[1.0, 2.0], 0.95).is_none());
+        assert!(welch(&[1.0, 1.0], &[2.0, 2.0], 0.95).is_none());
+    }
+
+    #[test]
+    fn resampling_is_seeded_and_exact_on_degenerate_cases() {
+        let a = [1.0; 10];
+        let b = [3.0; 10];
+        let i = bootstrap_diff(&a, &b, 1000, 0.95, 7).unwrap();
+        assert_eq!(
+            (i.lo, i.hi, i.method),
+            (2.0, 2.0, IntervalMethod::Bootstrap)
+        );
+        let x: Vec<f64> = (0..20).map(|i| (i * 7 % 11) as f64).collect();
+        let y: Vec<f64> = (0..20).map(|i| (i * 5 % 13) as f64 + 1.0).collect();
+        let once = bootstrap_diff(&x, &y, 2000, 0.9, 42).unwrap();
+        assert_eq!(once, bootstrap_diff(&x, &y, 2000, 0.9, 42).unwrap());
+        let observed = y.iter().sum::<f64>() / 20.0 - x.iter().sum::<f64>() / 20.0;
+        assert!(once.lo <= observed && observed <= once.hi);
+        // Same values in both arms: every relabelling is as extreme, p = 1.
+        assert_eq!(permutation_test(&a, &a, 999, 1), Some(1.0));
+        // Fully separated arms: only 2 of C(20, 10) relabellings as extreme.
+        let p = permutation_test(&[0.0; 10], &[1.0; 10], 999, 1).unwrap();
+        assert!(p <= 0.002, "{p}");
+        assert!(bootstrap_diff(&[], &b, 1000, 0.95, 1).is_none());
+        assert!(permutation_test(&a, &b, 10, 1).is_none());
+        let arms = assign(5, 3);
+        assert_eq!(arms.iter().filter(|a| **a == Arm::A).count(), 2);
+        assert_eq!(arms, assign(5, 3));
+    }
+
+    #[test]
+    fn beta_binomial_by_hand() {
+        // A ~ Beta(1, 1), B ~ Beta(2, 1): P(B > A) = ∫ 2y·y dy = 2/3.
+        let r = beta_binomial(0, 0, 1, 1, (1.0, 1.0)).unwrap();
+        close(r.p_b_better, 2.0 / 3.0, 1e-12);
+        close(r.mean_b, 2.0 / 3.0, 1e-15);
+        // Same data: same posterior, P = ½.
+        close(
+            beta_binomial(37, 80, 37, 80, (1.0, 1.0))
+                .unwrap()
+                .p_b_better,
+            0.5,
+            1e-9,
+        );
+        // Symmetry: P(B > A) + P(A > B) = 1.
+        let ab = beta_binomial(12, 40, 20, 41, (1.0, 1.0))
+            .unwrap()
+            .p_b_better;
+        let ba = beta_binomial(20, 41, 12, 40, (1.0, 1.0))
+            .unwrap()
+            .p_b_better;
+        close(ab + ba, 1.0, 1e-9);
+        assert!(ab > 0.9);
+        assert!(beta_binomial(1, 2, 1, 2, (0.5, 0.5)).is_none());
+        assert!(beta_binomial(3, 2, 1, 2, (1.0, 1.0)).is_none());
+    }
+
+    #[test]
+    fn abba_cancels_a_linear_drift() {
+        // Subject 1: A 10, effect +2, drift +1 per block: 10, 13, 14, 13.
+        // Subject 2: A 20, effect +2, drift −0.5: 20, 21.5, 21, 18.5.
+        let r = abba(&[[10.0, 13.0, 14.0, 13.0], [20.0, 21.5, 21.0, 18.5]], 0.95).unwrap();
+        close(r.effect, 2.0, 1e-12);
+        close(r.drift, 0.25, 1e-12);
+        assert_eq!((r.t, r.p, r.interval), (None, None, None), "no variance");
+        // Effects 1 and 3: mean 2, sd √2, se 1, t = 2 with 1 df (Cauchy).
+        let r = abba(&[[0.0, 1.0, 1.0, 0.0], [0.0, 3.0, 3.0, 0.0]], 0.95).unwrap();
+        close(r.t.unwrap(), 2.0, 1e-12);
+        close(
+            r.p.unwrap(),
+            1.0 - 2.0 / std::f64::consts::PI * 2f64.atan(),
+            1e-12,
+        );
+        assert!(abba(&[], 0.95).is_none());
+    }
+
+    fn counts() -> DnaCounts {
+        DnaCounts {
+            rounds: 40,
+            kills: 30,
+            damage: 3200,
+            rounds_survived: 10,
+            opening_kills: 6,
+            opening_deaths: 4,
+            trade_kills: 5,
+            first_shots: 100,
+            first_hits: 40,
+            hits: 200,
+            head_hits: 50,
+            shots: 0,
+            accurate_shots: 0,
+            enemies_flashed: 8,
+        }
+    }
+
+    #[test]
+    fn dna_axes_and_percentiles() {
+        let c = counts();
+        let v = c.values();
+        assert_eq!(v[0], (Some(0.75), 40.0)); // 30 kills / 40 rounds
+        assert_eq!(v[3], (Some(0.25), 40.0)); // 10 opening duels / 40 rounds
+        assert_eq!(v[4], (Some(0.6), 10.0)); // 6 won / 10 duels
+        assert_eq!(v[8], (None, 0.0), "no shot: no ratio");
+        // No population: raw values only.
+        let d = dna::dna(&c, &BTreeMap::new());
+        assert!(d.axes.iter().all(|a| a.percentile.is_none()));
+        // 30 players at 0.00..0.29 kills per round, 0.75 above all: percentile 1.
+        let pop: Vec<f64> = (0..30).map(|i| i as f64 / 100.0).collect();
+        let mut population = BTreeMap::new();
+        population.insert("kills_per_round".to_string(), pop.clone());
+        population.insert("head_hit_share".to_string(), pop[..29].to_vec());
+        let d = dna::dna(&c, &population);
+        assert_eq!(d.axes[0].percentile, Some(1.0));
+        assert_eq!(d.axes[0].reliability, Reliability::Low); // 40 rounds: 20..80
+        assert_eq!(d.axes[7].percentile, None, "29 players: under the minimum");
+        let mut sum = c;
+        sum.add(&c);
+        assert_eq!(sum.values()[0], (Some(0.75), 80.0), "ratio of sums");
+    }
+
+    fn ranked(ps: &[f64]) -> Dna {
+        Dna {
+            version: dna::VERSION.into(),
+            axes: ps
+                .iter()
+                .enumerate()
+                .map(|(i, p)| DnaAxis {
+                    id: dna::AXES[i].0.into(),
+                    value: Some(*p),
+                    sample: 1000.0,
+                    reliability: Reliability::Good,
+                    percentile: Some(*p),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn dna_similarity_and_traits() {
+        let a = ranked(&[0.9, 0.2, 0.6, 0.1]);
+        let mirror = ranked(&[0.1, 0.8, 0.4, 0.9]);
+        close(dna::similarity(&a, &a).unwrap(), 1.0, 1e-12);
+        close(dna::similarity(&a, &mirror).unwrap(), -1.0, 1e-12);
+        assert!(
+            dna::similarity(&a, &ranked(&[0.9, 0.2, 0.6])).is_none(),
+            "3 axes"
+        );
+        let t = dna::traits(&a, 2);
+        // 0.9 and 0.1 are both 0.4 from the median: tie broken by id.
+        assert_eq!(t[0].0, "kills_per_round");
+        assert_eq!(t[1].0, "opening_rate");
+    }
+
+    #[test]
+    fn roles_are_shares_of_the_team() {
+        let mut team = vec![
+            RoleCounts {
+                rounds: 20,
+                opening_duels: 10,
+                ..Default::default()
+            };
+            1
+        ];
+        for _ in 0..4 {
+            team.push(RoleCounts {
+                rounds: 20,
+                opening_duels: 2,
+                enemies_flashed: 1,
+                ..Default::default()
+            });
+        }
+        let r = role::infer(&team);
+        // 10 of 18 duels: share 0.556, lift 2.78.
+        close(r[0].scores[0].share.unwrap(), 10.0 / 18.0, 1e-12);
+        close(r[0].scores[0].lift.unwrap(), 50.0 / 18.0, 1e-12);
+        assert_eq!(r[0].primary, Some(Role::Entry));
+        // Flashes: 4 in the team, under MIN_TEAM_EVENTS; nobody is a support.
+        assert!(r.iter().all(|x| !x.roles.contains(&Role::Support)));
+        assert_eq!(r[1].primary, None);
+        assert_eq!(r[0].scores[3].share, None, "no clutch in the team");
+        // Too few rounds: no role at all.
+        team[0].rounds = 5;
+        assert_eq!(role::infer(&team)[0].primary, None);
+    }
+
+    fn crit(metric: &str, min: f64, n: f64) -> Criterion {
+        Criterion {
+            metric: metric.into(),
+            min: Some(min),
+            max: None,
+            min_sample: n,
+        }
+    }
+
+    #[test]
+    fn skill_tree_statuses() {
+        let tree = vec![
+            Skill {
+                id: "aim".into(),
+                requires: vec![],
+                criteria: vec![crit("first_bullet_accuracy", 0.3, 50.0)],
+            },
+            Skill {
+                id: "spray".into(),
+                requires: vec!["aim".into()],
+                criteria: vec![crit("spray_accuracy", 0.2, 100.0)],
+            },
+            Skill {
+                id: "util".into(),
+                requires: vec![],
+                criteria: vec![crit("enemies_flashed_per_round", 0.5, 20.0)],
+            },
+        ];
+        let mut m = BTreeMap::new();
+        m.insert(
+            "first_bullet_accuracy".to_string(),
+            Measure {
+                value: Some(0.4),
+                sample: 100.0,
+            },
+        );
+        m.insert(
+            "spray_accuracy".to_string(),
+            Measure {
+                value: Some(0.5),
+                sample: 10.0,
+            },
+        );
+        m.insert(
+            "enemies_flashed_per_round".to_string(),
+            Measure {
+                value: Some(0.2),
+                sample: 40.0,
+            },
+        );
+        let s = skills::evaluate(&tree, &m).unwrap();
+        assert_eq!(s[0].status, Status::Mastered);
+        assert_eq!(s[1].status, Status::NotEnoughData, "10 of 100 sprays");
+        assert_eq!(s[1].criteria, vec![CriterionStatus::NotEnoughData]);
+        assert_eq!(s[2].status, Status::Available);
+        m.get_mut("first_bullet_accuracy").unwrap().value = Some(0.1);
+        assert_eq!(
+            skills::evaluate(&tree, &m).unwrap()[1].status,
+            Status::Locked
+        );
+        let mut cyclic = tree.clone();
+        cyclic[0].requires = vec!["spray".into()];
+        assert!(skills::check(&cyclic).unwrap_err().contains("cycle"));
+        let mut unknown = tree.clone();
+        unknown[2].requires = vec!["nope".into()];
+        assert!(skills::check(&unknown).unwrap_err().contains("nope"));
+    }
+
+    #[test]
+    fn drills_follow_tips_then_weak_axes() {
+        let tip = |code: &str, kind, params: &[(&str, f64)]| Tip {
+            code: code.into(),
+            kind,
+            sample: 50,
+            params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+            examples: vec![Moment {
+                round: 3,
+                tick: 900,
+            }],
+        };
+        let coach = Coaching {
+            version: "0.1".into(),
+            tips: vec![
+                tip("opening_duels_won", TipKind::Strength, &[]),
+                tip(
+                    "spray_control",
+                    TipKind::Improve,
+                    &[("first_accuracy", 0.4)],
+                ),
+            ],
+        };
+        let mut d = ranked(&[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.1, 0.2, 0.05, 0.5]);
+        d.axes[7].reliability = Reliability::Low; // head_hit_share: not trusted enough
+        let s = drills::session(Some(&coach), Some(&d));
+        let ex: Vec<Exercise> = s.drills.iter().map(|x| x.exercise).collect();
+        // Spray from the tip; then accurate_speed_share (0.05), first bullets (0.1).
+        assert_eq!(
+            ex,
+            vec![
+                Exercise::SprayControl,
+                Exercise::CounterStrafe,
+                Exercise::Flicks
+            ]
+        );
+        close(s.drills[0].success.min.unwrap(), 0.4 - 0.15, 1e-12);
+        assert_eq!(s.drills[0].moments.len(), 1);
+        assert!(
+            matches!(&s.drills[1].source, Source::Dna { axis, .. } if axis == "accurate_speed_share")
+        );
+        assert!(drills::session(None, None).drills.is_empty());
+    }
+
+    fn meta() -> MatchMeta {
+        MatchMeta {
+            match_id: "ab".repeat(16),
+            analysis_version: 3,
+            game_version: "0.0.0-test".into(),
+            map: "ps_citadel".into(),
+            profile: "competitive".into(),
+            mode: "competitive".into(),
+            tick_rate: 128,
+            seed: 1,
+            data_fingerprint: "00".repeat(8),
+            started_unix: 0,
+            ticks: 0,
+            duration_s: 0.0,
+            bots_only: false,
+            truncated: false,
+            score: [13, 7],
+            winner_squad: Some(0),
+            finished: true,
+        }
+    }
+
+    #[test]
+    fn data_quality_rules() {
+        let ok = Validation {
+            checks: vec![Check {
+                name: "kills".into(),
+                ok: true,
+                detail: String::new(),
+            }],
+        };
+        let mut bot = player(2, 1);
+        bot.bot = true;
+        let players = vec![player(0, 0), player(1, 1), bot];
+        let q = quality::assess(&meta(), &ok, 20, &players);
+        assert!(q.stats && q.population);
+        assert_eq!(
+            q.population_pids,
+            vec![0, 1],
+            "bots never enter a population"
+        );
+        assert_eq!(q.issues[0].severity, Severity::Info);
+        let mut m = meta();
+        m.truncated = true;
+        let q = quality::assess(&m, &ok, 20, &players);
+        assert!(q.stats && !q.population && q.population_pids.is_empty());
+        let q = quality::assess(&meta(), &ok, 3, &players);
+        assert!(q.issues.iter().any(|i| i.code == "short_match"));
+        let bad = Validation {
+            checks: vec![Check {
+                name: "damage".into(),
+                ok: false,
+                detail: String::new(),
+            }],
+        };
+        let q = quality::assess(&meta(), &bad, 20, &players);
+        assert!(!q.stats && !q.population);
+        assert_eq!(q.issues[0].detail, "damage");
+    }
+
+    #[test]
+    fn lineage_finds_stale_analyses() {
+        let current = Lineage {
+            match_id: "m".into(),
+            game_version: "g".into(),
+            data_fingerprint: "f".into(),
+            final_state_hash: "h".into(),
+            analysis_version: 3,
+            modules: quality::module_versions(),
+        };
+        assert_eq!(quality::stale(&current, &current), Ok(vec![]));
+        let mut old = current.clone();
+        old.analysis_version = 2;
+        old.modules.insert("dna".into(), "0.0".into());
+        old.modules.remove("role");
+        let why = quality::stale(&old, &current).unwrap();
+        assert_eq!(
+            why,
+            vec![
+                "analysis_version 2 → 3",
+                "dna 0.0 → 0.1",
+                "role absent → 0.1"
+            ]
+        );
+        let mut other = current.clone();
+        other.match_id = "x".into();
+        assert!(quality::stale(&other, &current).is_err());
+    }
+}

@@ -165,3 +165,107 @@ Correction de la version 2 : `money_spent` valait 0 en version 1. Les bots achè
 
 Depuis l'analyse v2 + registre (catalogue v1), chaque statistique ci-dessus a une définition officielle dans le registre des métriques ([metrics.md](metrics.md), généré depuis `registry.rs`). Le registre publie, pour chaque joueur et chaque match, les **composantes additives** de chaque métrique (`players[].metrics`, `players[].samples`) : le site les additionne et ne recalcule aucune formule. Les comptes bruts derrière les ratios (`stats.counts`, `detail.crosshair.preaimed`…) sont publiés pour la même raison. Les intervalles d'incertitude sont décrits dans [inference.md](inference.md).
 
+
+## Intelligence (version 0.1, en attente de données humaines)
+
+Six modules purs, sans E/S, testés sur des cas à forme close dans `tests/formulas.rs` (module `intelligence`). **Aucun seuil n'est calibré** : il n'existe pas encore de match humain. Chaque résultat porte la version de son module, que la lignée (`quality`) enregistre.
+
+### Laboratoire d'expériences (`experiment`)
+
+Comparer une condition B à une condition A sur une métrique, par exemple deux sensibilités, deux réglages de viseur ou deux routines d'échauffement.
+
+| Méthode | Formule | Quand | `None` |
+|---|---|---|---|
+| `welch` | d = x̄_B − x̄_A, se² = s²_A/n_A + s²_B/n_B, ddl de Welch–Satterthwaite, p bilatéral de Student, IC d ± t_q·se | deux groupes indépendants, variances différentes | moins de 2 valeurs par bras, ou se = 0 |
+| `bootstrap_diff` | IC par percentiles de x̄*_B − x̄*_A sur R tirages avec remise dans chaque bras, graine fixée | distribution inconnue, petits échantillons | bras vide, R < 100 |
+| `permutation_test` | p = (c + 1)/(R + 1), c = nombre de réétiquetages avec \|d*\| ≥ \|d\| | test sans hypothèse de loi | bras vide, R < 100 |
+| `beta_binomial` | a priori Beta(α, β), a posteriori Beta(α + k, β + n − k), P(p_B > p_A) par la somme exacte de Miller (2015) | taux de réussite : duels, lineups, headshots | k > n, α non entier |
+| `abba` | par sujet e = ((B₁ + B₂) − (A₁ + A₂))/2 et dérive δ = (A₂ − A₁)/3, puis t à un échantillon sur les e | même joueur dans les deux conditions, avec échauffement ou fatigue | aucun sujet ; t, p et IC à `None` sous 2 sujets ou à variance nulle |
+
+- Une dérive linéaire δ par bloc s'annule exactement dans e. Le test le vérifie avec deux sujets de dérives +1 et −0,5.
+- `assign(n, seed)` répartit les sujets en deux bras équilibrés, A recevant n/2 sujets arrondi à l'inférieur, dans un ordre tiré.
+- Les tirages utilisent SplitMix64 et les fonctions transcendantes passent par `DetMath` : mêmes entrées, même résultat sur toute machine.
+- Fonctions spéciales, vérifiées contre des formes closes : ln Γ (Lanczos), I_x(a, b) (fraction continue de Lentz), p de Student, quantile par bissection.
+
+### ADN joueur (`dna`)
+
+Dix axes, chacun un rapport de sommes calculé sur `DnaCounts`, additif sur plusieurs matchs :
+
+| Axe | Calcul | Échantillon minimum |
+|---|---|---|
+| `kills_per_round` | kills / manches | 20 manches |
+| `damage_per_round` | dégâts / manches | 20 manches |
+| `survival` | manches survécues / manches | 20 manches |
+| `opening_rate` | duels d'ouverture / manches | 20 manches |
+| `opening_success` | duels d'ouverture gagnés / duels | 10 duels |
+| `trade_rate` | trade kills / manches | 20 manches |
+| `first_bullet_accuracy` | premières balles touchées / premières balles | 50 |
+| `head_hit_share` | touches à la tête / touches | 50 |
+| `accurate_speed_share` | tirs à la vitesse précise / tirs | 100 |
+| `enemies_flashed_per_round` | ennemis aveuglés / manches | 20 manches |
+
+- Le percentile (`inference::percentile_rank`, rang moyen pour les ex æquo) n'existe que si la fiabilité est `low` ou `good` **et** si la population compte au moins `MIN_POPULATION` = 30 joueurs.
+- `similarity` : cosinus des percentiles centrés sur 0,5, calculé sur au moins 4 axes communs.
+- `traits` : les axes les plus éloignés de la médiane, ex æquo départagés par identifiant.
+
+### Rôles (`role`)
+
+Pour chaque rôle, la part du joueur dans les événements de son équipe, comparée à une part égale (lift = part × taille de l'équipe) :
+
+| Rôle | Événements |
+|---|---|
+| Entry | duels d'ouverture |
+| Support | ennemis aveuglés |
+| Trader | trade kills |
+| Closer | situations de clutch |
+
+- Un rôle est tenu si le joueur a joué au moins 10 manches, compte au moins 3 événements, si l'équipe en compte au moins 8 et si le lift atteint au moins 1,5.
+- Le rôle principal est celui dont le lift est le plus fort.
+- La comparaison reste interne à l'équipe : elle n'a pas besoin de population, mais les seuils sont raisonnés, pas calibrés.
+
+### Arbre de compétences (`skills`)
+
+- L'arbre (compétences, prérequis, critères min/max avec un échantillon minimum) est du contenu fourni par l'appelant.
+- `check` refuse :
+  - un identifiant en double,
+  - un prérequis inconnu,
+  - un cycle (tri de Kahn déterministe),
+  - un critère sans borne finie.
+- Statuts :
+  - `locked` : un prérequis n'est pas maîtrisé ;
+  - `available` : un critère n'est pas atteint ;
+  - `not_enough_data` : aucun critère échoué, mais au moins un sans assez d'échantillon (jamais compté comme un échec) ;
+  - `mastered`.
+
+### Entraînement généré (`drills`)
+
+D'abord les conseils « improve » du coach, dans leur ordre, puis les axes ADN faibles (percentile ≤ 0,25 avec fiabilité `good`), du plus faible au moins faible. Un seul exercice de chaque type, 3 au plus, joués dans le profil de règles `training` :
+
+| Source | Exercice | Critère de réussite |
+|---|---|---|
+| `shooting_while_moving` | contre-strafe | `accurate_speed_share` ≥ 0,85 (règle de vitesse précise de la simulation) |
+| `spray_control` | spray | `spray_accuracy` ≥ précision de la première balle du joueur − 0,15 (ses propres chiffres) |
+| `opening_duels_lost` | préaim d'angles | `opening_success` ≥ 0,5 |
+| `team_flashes` | lineups (moteur de lineups et `setpos`/`setang`/`setstance`) | 0 coéquipier aveuglé |
+| `team_damage` | discipline du viseur | 0 dégât d'équipe |
+| axe ADN faible | flicks, niveau tête, contre-strafe, lineups, préaim | percentile de l'axe ≥ 0,5 |
+
+### Qualité des données et lignée (`quality`)
+
+| Code | Gravité | Effet |
+|---|---|---|
+| `validation_failed` | bloquante | les statistiques du match ne sont pas fiables |
+| `truncated` | exclusion | replay coupé : hors population et classements |
+| `bots_only` | exclusion | aucun humain |
+| `unfinished` | exclusion | match non terminé |
+| `short_match` | exclusion | moins de `rating::MIN_ROUNDS` manches jouées |
+| `bots_present` | info | les bots ne sont jamais dans `population_pids` |
+
+- La lignée enregistre :
+  - le hash SHA-256 du replay (`match_id`),
+  - la version du jeu,
+  - l'empreinte des données,
+  - le hash d'état final de la re-simulation,
+  - `analysis_version`,
+  - la version de chaque module.
+- `stale` liste les raisons de recalculer une analyse stockée. Il refuse de comparer deux matchs différents.

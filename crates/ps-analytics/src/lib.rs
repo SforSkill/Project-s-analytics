@@ -12,7 +12,12 @@
 //! - deterministic advice ([`coach`]);
 //! - highlights ([`highlights`]);
 //! - the web replay track ([`webreplay`]);
-//! - consistency checks against the simulation's own counters ([`validate`]).
+//! - consistency checks against the simulation's own counters ([`validate`]);
+//! - intelligence, version 0.1, waiting for human matches to calibrate:
+//!   experiments A/B, ABBA, bootstrap, permutation and Bayesian
+//!   ([`experiment`]), Player DNA ([`dna`]), roles ([`role`]), skill tree
+//!   ([`skills`]), generated training ([`drills`]), data quality and lineage
+//!   ([`quality`]).
 //!
 //! The library does no file or network I/O: the `ps-analyze` CLI does.
 
@@ -20,11 +25,17 @@ pub mod analyze;
 pub mod coach;
 pub mod collect;
 pub mod detail;
+pub mod dna;
+pub mod drills;
+pub mod experiment;
 pub mod highlights;
 pub mod inference;
 pub mod model;
+pub mod quality;
 pub mod rating;
 pub mod registry;
+pub mod role;
+pub mod skills;
 pub mod stats;
 pub mod validate;
 pub mod webreplay;
