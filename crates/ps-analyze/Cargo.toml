@@ -1,0 +1,24 @@
+[package]
+name = "ps-analyze"
+description = "CLI: analyse Project S replays, record bot matches, validate replays"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ps-analyze"
+path = "src/main.rs"
+
+[dependencies]
+ps-analytics.workspace = true
+ps-sim-core.workspace = true
+ps-sim.workspace = true
+ps-sim-net.workspace = true
+ps-rules.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

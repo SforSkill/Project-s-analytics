@@ -1,0 +1,47 @@
+[workspace]
+resolver = "3"
+members = ["crates/ps-analytics", "crates/ps-analyze"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "LicenseRef-Proprietary"
+publish = false
+repository = "https://github.com/SforSkill/Project-s-analytics"
+
+[workspace.dependencies]
+ps-analytics = { path = "crates/ps-analytics" }
+
+# Same simulation as the server that records the replays (Project-s-server
+# v0.2.0-alpha.3): a replay is re-simulated, so the versions must match.
+ps-replay = { git = "https://github.com/SforSkill/Project-s-protocol", rev = "7c7a873372f7e9e48f81d3eadbbd180ad6bc1cfb" }
+ps-sim-core = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "dacbb9479d376d8228bf2b96859a7fd098eb225a" }
+ps-weapons = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "dacbb9479d376d8228bf2b96859a7fd098eb225a" }
+ps-rules = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "dacbb9479d376d8228bf2b96859a7fd098eb225a" }
+ps-sim = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "dacbb9479d376d8228bf2b96859a7fd098eb225a" }
+ps-sim-net = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "dacbb9479d376d8228bf2b96859a7fd098eb225a" }
+
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
