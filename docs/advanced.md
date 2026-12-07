@@ -12,7 +12,10 @@
 | Tactique | `tactics.rs` | positions de mort, causes, TIS, espace, heatmaps | [death-analysis.md](death-analysis.md) |
 | Fondations statistiques | `learn.rs`, `models.rs` | logistique, scores, split temporel, bootstrap, PSI, registre des modèles | [models.md](models.md) |
 | Agrégation | `adv.rs` | composantes additives du registre, sorties du match | [metrics.md](metrics.md), [metric-matrix.md](metric-matrix.md) |
-| Méta | `meta.rs` | `meta.json` par pool | ci-dessous |
+| Contexte des logs | `extra.rs` | contexte des morts côté victime, timing, conversions, sauvegardes, bombe, espacement, flashs | [statistics.md](statistics.md) |
+| Sous-scores | `scores.rs` | S-Aim … S-Adapt comparés au lobby du match | [s-scores.md](s-scores.md) |
+| Timeline annotée | `timeline.rs` | moments clés de chaque round, variation de probabilité avec un modèle | ci-dessous |
+| Méta | `meta.rs` | `meta.json` par pool : cartes, armes, achats, rôles, versions, équilibrage, explorateur, classement | ci-dessous |
 | Identité | `identity.rs` | comptes vérifiés à partir du fichier d'identité signé | [verified-identity.md](verified-identity.md) côté serveur |
 
 ## WPA : attribution et conservation
@@ -28,9 +31,30 @@ Pour chaque round : `P(live) + dérive + Σ parts des événements + résidu = i
 
 L'analyse distingue l'état omniscient du serveur de ce qu'un joueur pouvait savoir : ligne de vue au tick, mémoire 3 s, coéquipiers 2 s (hypothèse d'information partagée, signalée partout où elle sert), son (tir < 3500 u, course < 1100 u dans la dernière seconde, portées du serveur). Les causes de mort et les menaces ignorées n'utilisent que ces canaux.
 
+## Timeline annotée
+
+Moments détectés par règle, pour chaque round joué :
+- ouverture (premier kill) ;
+- échange (`stats::trades`, fenêtre de 5 s) ;
+- flash décisive (`KillContext.flash_assist`) ;
+- multi-kill d'au moins 3 kills ;
+- clutch gagné (`stats::clutches`) ;
+- pose et désamorçage de la bombe.
+
+Avec un modèle de victoire chargé, chaque moment porte la variation de probabilité de l'attaque (somme des parts Shapley de son auteur au même tick), et les variations d'au moins 20 points qui ne sont pas déjà annotées deviennent des moments « grosse variation ». Sans modèle, aucune variation n'est affichée. Test : `advanced::timeline_states_facts_and_swings_need_a_model`.
+
 ## Méta (`meta.json`)
 
 Pools jamais mélangés : `official` (serveur listé, joueurs vérifiés), `casual` (humains hors serveurs officiels), `test` (sources de test, bots, enregistrements `record-bots`). Chaque taux porte son échantillon (num, den, matchs) et un intervalle à 95 % groupé par match ; sous 10 matchs il est marqué insuffisant. Non produits : par rang et par saison (classement du Core), stratégies (zones des cartes).
+
+La méta publie aussi :
+- **rôles** : rôle principal du match (`role.rs`), avec kills par round, dégâts par round, survie et KAST ;
+- **versions** : victoires de l'attaque et part des kills par arme, par version du jeu ;
+- **équilibrage** : une carte est signalée favorable à l'attaque ou à la défense quand l'intervalle exclut 50 % avec au moins 10 matchs. Chaque arme achetée porte ses achats et ses kills par achat ;
+- **explorateur** : chaque métrique ratio ou médiane du registre, sur la pool et par carte ;
+- **classement** : uniquement dans la pool officielle. Il retient les comptes vérifiés avec un S-Rating 0.2 sur au moins 200 rounds et ne publie que des identifiants de compte : le site n'affiche un nom que pour un profil public.
+
+Les bots ne comptent que dans la pool de test. Test : `advanced::meta_pools_explorer_balance_and_leaderboard`.
 
 ## Validation scientifique : ce qui est prouvé, ce qui ne l'est pas
 

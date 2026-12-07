@@ -17,3 +17,26 @@ Reste :
 - Données humaines : aucun modèle ne peut être validé avant 200 matchs humains de test.
 - Métriques prévues restantes (34) : navmesh (zones, espace), télémétrie client, communications, historique (progression), annotations.
 - Couverture : 251 métriques déclarées, 217 calculées ; l'objectif 300–500 sans doublons artificiels demande les zones des cartes et la télémétrie client.
+
+## 7 décembre 2026, suite (« fais tout »)
+
+Fait :
+- Sous-scores S-Aim … S-Adapt (`scores.rs`), comparés au lobby, sans coefficient choisi à la main ni modèle.
+- 35 métriques de contexte (`extra.rs`), le KAST après une défaite, une victoire ou une série de défaites, la prévisibilité (positions répétées) et 2 métriques de duel : le registre passe à **301 métriques, dont 270 calculées**.
+- Timeline annotée (`timeline.rs`).
+- Méta : rôles, versions, équilibrage, explorateur, classement officiel.
+- Site :
+  - radar des sous-scores, S-Consistency et S-Growth calculés côté serveur, records ;
+  - comparaison de deux profils publics ;
+  - profil « Spécialiste des utilitaires » ;
+  - timeline sur la page de match ;
+  - sections méta.
+
+Reste (bloqué hors code) :
+- zones des cartes (navmesh) : positions nommées, stratégies, espace précis ;
+- télémétrie client (FPS, ping, pertes) ;
+- canal de communication ;
+- Core (rangs, saisons) ;
+- 200 matchs humains pour valider un modèle.
+
+Le feature store n'est pas fait : le calcul mutualisé reste la re-simulation unique par match (`collect.rs`), et il n'existe pas encore de requêtes inter-matchs assez lourdes pour justifier un stockage dédié.
