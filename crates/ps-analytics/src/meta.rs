@@ -74,6 +74,12 @@ pub struct WeaponLine {
     pub weapon: String,
     pub price: Option<u32>,
     pub kills: u32,
+    /// Purchases of the weapon (buy events); 0 for a weapon that is never bought.
+    #[serde(default)]
+    pub purchases: u32,
+    /// Kills with the weapon per purchase of it (bought weapons only).
+    #[serde(default)]
+    pub kills_per_purchase: Option<Rate>,
     pub kill_share: Option<Rate>,
     pub headshot_kill_rate: Option<Rate>,
     pub accuracy: Option<Rate>,
@@ -103,7 +109,72 @@ pub struct Pool {
     pub versions: BTreeMap<String, usize>,
     /// Death cells per map (`[x, z, deaths]`, 128 u cells): community heatmap.
     pub death_cells: BTreeMap<String, Vec<[i32; 3]>>,
+    /// By primary role of the match (`role.rs`): players counted in the pool
+    /// (humans, or everyone in the test pool).
+    #[serde(default)]
+    pub roles: BTreeMap<String, RoleLine>,
+    /// Patch comparison: attack round win and weapon kill shares by version.
+    #[serde(default)]
+    pub by_version: BTreeMap<String, VersionLine>,
+    /// Balance signals for developers: a side-sided map is one whose
+    /// interval excludes 50 % with enough matches.
+    #[serde(default)]
+    pub balance: Vec<BalanceFlag>,
+    /// Statistical explorer: every ratio or median metric of the registry
+    /// over the pool, overall and by map.
+    #[serde(default)]
+    pub metrics: BTreeMap<String, MetricLine>,
+    /// Leaderboard (official pool only): verified accounts, S-Rating 0.2
+    /// over at least [`LEADER_MIN_ROUNDS`] rounds. Account ids only: the site
+    /// shows a name only for a public profile.
+    #[serde(default)]
+    pub leaderboard: Vec<LeaderLine>,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoleLine {
+    pub player_matches: usize,
+    pub kills_per_round: Option<Rate>,
+    pub damage_per_round: Option<Rate>,
+    pub survival: Option<Rate>,
+    pub kast: Option<Rate>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VersionLine {
+    pub matches: usize,
+    pub attack_round_win: Option<Rate>,
+    pub weapon_kill_share: BTreeMap<String, Rate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BalanceFlag {
+    pub subject: String,
+    pub metric: String,
+    pub value: Option<f64>,
+    pub interval: Option<(f64, f64)>,
+    pub matches: usize,
+    /// `attack_sided`, `defense_sided`, `balanced` or `insufficient`.
+    pub signal: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MetricLine {
+    /// `ratio` (cluster interval by match) or `median` (pooled, no interval).
+    pub kind: String,
+    pub overall: Option<Rate>,
+    pub by_map: BTreeMap<String, Rate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LeaderLine {
+    pub account_id: String,
+    pub matches: usize,
+    pub rounds: f64,
+    pub rating: Rate,
+}
+
+pub const LEADER_MIN_ROUNDS: f64 = 200.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
@@ -158,7 +229,9 @@ pub fn meta(docs: &[MatchDocument], prices: &BTreeMap<String, u32>, now: u64) ->
     }
     for (name, acc) in pools {
         let ds: Vec<&MatchDocument> = acc.docs.iter().map(|i| &docs[*i]).collect();
-        out.pools.insert(name.into(), pool(&ds, prices));
+        let mut p = pool(&ds, prices);
+        extend(&mut p, &ds, name);
+        out.pools.insert(name.into(), p);
     }
     out
 }
@@ -376,7 +449,23 @@ fn pool(ds: &[&MatchDocument], prices: &BTreeMap<String, u32>) -> Pool {
                 (k, *t)
             })
             .collect();
+        let bought: Vec<(f64, f64)> = ds
+            .iter()
+            .map(|d| {
+                let k: f64 = d
+                    .players
+                    .iter()
+                    .flat_map(|p| p.detail.weapons.iter())
+                    .filter(|x| x.weapon == w)
+                    .map(|x| x.kills as f64)
+                    .sum();
+                (k, d.buys.iter().filter(|b| b.item == w).count() as f64)
+            })
+            .collect();
+        let purchases = bought.iter().map(|b| b.1).sum::<f64>() as u32;
         p.weapons.push(WeaponLine {
+            purchases,
+            kills_per_purchase: (purchases > 0).then(|| rate(&bought, false)),
             price: prices.get(&w).copied(),
             kills: v.iter().map(|x| x[0]).sum::<f64>() as u32,
             kill_share: Some(rate(&share, true)),
@@ -398,6 +487,253 @@ fn pool(ds: &[&MatchDocument], prices: &BTreeMap<String, u32>) -> Pool {
     p.weapons
         .sort_by(|a, b| b.kills.cmp(&a.kills).then(a.weapon.cmp(&b.weapon)));
     p
+}
+
+/// Whether a player counts in a pool: humans only, except in the test pool.
+fn counted(pl: &crate::analyze::PlayerEntry, pool: &str) -> bool {
+    pool == "test" || !pl.info.bot
+}
+
+/// Roles, versions, balance, explorer and leaderboard of a pool.
+fn extend(p: &mut Pool, ds: &[&MatchDocument], pool: &str) {
+    use crate::registry::{Aggregation, metrics};
+    // ── Roles ──────────────────────────────────────────────────────────
+    let mut roles: BTreeMap<String, (usize, [Vec<(f64, f64)>; 4])> = BTreeMap::new();
+    for d in ds {
+        let mut per: BTreeMap<String, [(f64, f64); 4]> = BTreeMap::new();
+        for pl in d.players.iter().filter(|pl| counted(pl, pool)) {
+            let Some(role) = pl.role.as_ref().and_then(|r| r.primary) else {
+                continue;
+            };
+            let key = serde_json::to_value(role)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default();
+            let s = &pl.stats;
+            let r = s.rounds as f64;
+            let e = per.entry(key.clone()).or_insert([(0.0, 0.0); 4]);
+            e[0].0 += s.kills as f64;
+            e[1].0 += s.damage as f64;
+            e[2].0 += s.counts.rounds_survived as f64;
+            e[3].0 += s.counts.kast_rounds as f64;
+            for x in e.iter_mut() {
+                x.1 += r;
+            }
+            roles.entry(key).or_default().0 += 1;
+        }
+        for (k, v) in per {
+            let e = &mut roles.entry(k).or_default().1;
+            for i in 0..4 {
+                e[i].push(v[i]);
+            }
+        }
+    }
+    p.roles = roles
+        .into_iter()
+        .map(|(k, (n, v))| {
+            (
+                k,
+                RoleLine {
+                    player_matches: n,
+                    kills_per_round: Some(rate(&v[0], false)),
+                    damage_per_round: Some(rate(&v[1], false)),
+                    survival: Some(rate(&v[2], true)),
+                    kast: Some(rate(&v[3], true)),
+                },
+            )
+        })
+        .collect();
+
+    // ── Versions ───────────────────────────────────────────────────────
+    let mut by_version: BTreeMap<String, Vec<&MatchDocument>> = BTreeMap::new();
+    for d in ds {
+        by_version
+            .entry(d.meta.game_version.clone())
+            .or_default()
+            .push(d);
+    }
+    for (v, vd) in by_version {
+        let attack: Vec<(f64, f64)> = vd
+            .iter()
+            .map(|d| {
+                let rs: Vec<_> = d
+                    .rounds
+                    .iter()
+                    .filter(|r| r.live_tick.is_some() && r.winner.is_some())
+                    .collect();
+                (
+                    rs.iter().filter(|r| r.winner == Some(Side::Attack)).count() as f64,
+                    rs.len() as f64,
+                )
+            })
+            .collect();
+        let mut kills: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+        for d in &vd {
+            let total = d
+                .kills
+                .iter()
+                .filter(|k| !k.team_kill && k.killer.is_some())
+                .count() as f64;
+            let mut per: BTreeMap<String, f64> = BTreeMap::new();
+            for w in d.players.iter().flat_map(|p| p.detail.weapons.iter()) {
+                *per.entry(w.weapon.clone()).or_insert(0.0) += w.kills as f64;
+            }
+            for (w, k) in per {
+                kills.entry(w).or_default().push((k, total));
+            }
+        }
+        p.by_version.insert(
+            v,
+            VersionLine {
+                matches: vd.len(),
+                attack_round_win: Some(rate(&attack, true)),
+                weapon_kill_share: kills
+                    .into_iter()
+                    .map(|(w, c)| (w, rate(&c, true)))
+                    .collect(),
+            },
+        );
+    }
+
+    // ── Balance signals ────────────────────────────────────────────────
+    for m in &p.maps {
+        if let Some(r) = &m.attack_round_win {
+            let signal = match (r.reliable, r.interval) {
+                (false, _) | (_, None) => "insufficient",
+                (true, Some((lo, _))) if lo > 0.5 => "attack_sided",
+                (true, Some((_, hi))) if hi < 0.5 => "defense_sided",
+                _ => "balanced",
+            };
+            p.balance.push(BalanceFlag {
+                subject: format!("map:{}", m.map),
+                metric: "attack_round_win".into(),
+                value: r.value,
+                interval: r.interval,
+                matches: r.matches,
+                signal: signal.into(),
+            });
+        }
+    }
+
+    // ── Explorer: every ratio / median metric, overall and by map ─────
+    let reg = metrics();
+    for m in reg.iter().filter(|m| m.computed()) {
+        let kind = match m.aggregation {
+            Aggregation::Ratio => "ratio",
+            Aggregation::Median => "median",
+            _ => continue,
+        };
+        let mut overall: Vec<(f64, f64)> = Vec::new();
+        let mut maps: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+        let mut pooled: Vec<f64> = Vec::new();
+        let mut pooled_map: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for d in ds {
+            let mut c = (0.0, 0.0);
+            for pl in d.players.iter().filter(|pl| counted(pl, pool)) {
+                if kind == "ratio" {
+                    if let Some(x) = pl.metrics.get(m.id)
+                        && let Some(den) = x.d
+                    {
+                        c.0 += x.n;
+                        c.1 += den;
+                    }
+                } else if let Some(v) = pl.samples.get(m.id) {
+                    pooled.extend(v.iter().map(|x| *x as f64));
+                    pooled_map
+                        .entry(d.meta.map.clone())
+                        .or_default()
+                        .extend(v.iter().map(|x| *x as f64));
+                }
+            }
+            if c.1 > 0.0 {
+                overall.push(c);
+                maps.entry(d.meta.map.clone()).or_default().push(c);
+            }
+        }
+        let line = if kind == "ratio" {
+            if overall.is_empty() {
+                continue;
+            }
+            let prop = m.unit == crate::registry::Unit::Proportion;
+            MetricLine {
+                kind: kind.into(),
+                overall: Some(rate(&overall, prop)),
+                by_map: maps.into_iter().map(|(k, v)| (k, rate(&v, prop))).collect(),
+            }
+        } else {
+            if pooled.is_empty() {
+                continue;
+            }
+            let med = |v: &mut Vec<f64>| -> Rate {
+                v.sort_by(|a, b| a.total_cmp(b));
+                let n = v.len();
+                let value = if n % 2 == 1 {
+                    v[n / 2]
+                } else {
+                    (v[n / 2 - 1] + v[n / 2]) / 2.0
+                };
+                Rate {
+                    value: Some(value),
+                    num: value,
+                    den: n as f64,
+                    matches: 0,
+                    interval: None,
+                    reliable: n >= 30,
+                }
+            };
+            MetricLine {
+                kind: kind.into(),
+                overall: Some(med(&mut pooled)),
+                by_map: pooled_map
+                    .into_iter()
+                    .map(|(k, mut v)| (k, med(&mut v)))
+                    .collect(),
+            }
+        };
+        p.metrics.insert(m.id.to_string(), line);
+    }
+
+    // ── Leaderboard (official pool, verified accounts) ─────────────────
+    if pool == "official" {
+        let mut acc: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+        for d in ds {
+            for pl in &d.players {
+                let Some(id) = pl
+                    .identity
+                    .as_ref()
+                    .filter(|i| i.trust == crate::identity::Trust::Verified)
+                    .and_then(|i| i.account_id.clone())
+                else {
+                    continue;
+                };
+                if let Some(c) = pl.metrics.get("rating.s_rating_v2")
+                    && let Some(den) = c.d
+                {
+                    acc.entry(id).or_default().push((c.n, den));
+                }
+            }
+        }
+        let mut lines: Vec<LeaderLine> = acc
+            .into_iter()
+            .filter_map(|(id, v)| {
+                let rounds: f64 = v.iter().map(|x| x.1).sum();
+                (rounds >= LEADER_MIN_ROUNDS).then(|| LeaderLine {
+                    account_id: id,
+                    matches: v.len(),
+                    rounds,
+                    rating: rate(&v, false),
+                })
+            })
+            .collect();
+        lines.sort_by(|a, b| {
+            b.rating
+                .value
+                .partial_cmp(&a.rating.value)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.account_id.cmp(&b.account_id))
+        });
+        p.leaderboard = lines;
+    }
 }
 
 #[cfg(test)]

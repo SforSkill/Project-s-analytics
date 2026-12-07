@@ -51,6 +51,7 @@ pub mod skills;
 pub mod state;
 pub mod stats;
 pub mod tactics;
+pub mod timeline;
 pub mod validate;
 pub mod webreplay;
 pub mod whatif;

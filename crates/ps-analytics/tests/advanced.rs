@@ -281,3 +281,124 @@ fn subscores_are_bounded_and_centred_on_the_lobby() {
     assert_eq!(declared.len(), defined.len());
     assert!(defined.iter().all(|d| declared.contains(d)));
 }
+
+#[test]
+fn timeline_states_facts_and_swings_need_a_model() {
+    use ps_analytics::timeline::{Moment, timeline};
+    let (a, data) = analysed();
+    let log = &a.log;
+    let plain = timeline(log, None);
+    let rounds_with_kills = log
+        .rounds
+        .iter()
+        .filter(|r| r.live_tick.is_some())
+        .filter(|r| {
+            log.kills
+                .iter()
+                .any(|k| k.round == r.number && !k.team_kill && k.killer.is_some())
+        })
+        .count();
+    let openings = plain
+        .iter()
+        .filter(|x| x.kind == Moment::OpeningKill)
+        .count();
+    assert!(openings > 0 && openings <= rounds_with_kills);
+    // Every annotation is in a live round, sorted, at or after the round went live.
+    let mut last = (0u16, 0u32);
+    for x in &plain {
+        assert!(x.t >= 0.0, "{x:?}");
+        assert!((x.round, x.tick) >= last);
+        last = (x.round, x.tick);
+        assert!(x.swing.is_none());
+        if x.kind == Moment::Multikill {
+            assert!(x.count.unwrap() >= 3);
+            assert_eq!(x.players.len(), 1 + x.count.unwrap() as usize);
+        }
+    }
+    assert!(plain.iter().all(|x| x.kind != Moment::Swing));
+    // With a win model: kills carry their swing, big swings are tagged.
+    let prices = price_fn(log, &data);
+    let m = models(log, &prices);
+    let wpa = winprob::wpa(log, TIMERS, &m.get("win").unwrap().model, false);
+    let full = timeline(log, Some(&wpa));
+    assert!(full.iter().any(|x| x.swing.is_some()));
+    assert!(full.len() >= plain.len());
+}
+
+#[test]
+fn meta_pools_explorer_balance_and_leaderboard() {
+    use ps_analytics::identity::{MatchSource, PlayerIdentity, Trust};
+    use ps_analytics::meta::meta;
+    let (a, _) = analysed();
+    let doc = a.document.clone();
+    let prices = std::collections::BTreeMap::new();
+
+    // Bots: test pool only, no leaderboard, one version, every explorer
+    // ratio equal to the ratio of sums over the players.
+    let m = meta(std::slice::from_ref(&doc), &prices, 0);
+    assert_eq!(m.pools.keys().collect::<Vec<_>>(), vec!["test"]);
+    let t = &m.pools["test"];
+    assert!(t.leaderboard.is_empty());
+    assert_eq!(t.by_version.len(), 1);
+    assert!(t.balance.iter().all(|b| b.signal == "insufficient"));
+    let kpr = t.metrics["general.kpr"].overall.as_ref().unwrap();
+    let (n, d) = doc.players.iter().fold((0.0, 0.0), |acc, p| {
+        let c = &p.metrics["general.kpr"];
+        (acc.0 + c.n, acc.1 + c.d.unwrap())
+    });
+    assert!((kpr.value.unwrap() - n / d).abs() < 1e-12);
+    assert!(t.metrics.len() > 100, "{}", t.metrics.len());
+    assert!(!t.roles.is_empty());
+
+    // The same match as 12 official matches with verified humans: official
+    // pool, leaderboard of the verified accounts with ≥ 200 rounds.
+    let docs: Vec<_> = (0..12)
+        .map(|i| {
+            let mut d = doc.clone();
+            d.meta.match_id = format!("m{i}");
+            d.meta.bots_only = false;
+            d.meta.game_version = "0.6.1".into();
+            d.meta.source = Some(MatchSource {
+                server_id: Some("duel1".into()),
+                server_version: None,
+                official: true,
+                test: false,
+                identity_document: true,
+                verified_players: d.players.len() as u32,
+                replay_sha256: String::new(),
+                ingested_unix: 0,
+                pipeline: String::new(),
+            });
+            for p in &mut d.players {
+                p.info.bot = false;
+                p.identity = Some(PlayerIdentity {
+                    trust: Trust::Verified,
+                    account_id: Some(format!("acc-{}", p.info.pid)),
+                    verified_tick: Some(0),
+                    rejected: Vec::new(),
+                });
+            }
+            d
+        })
+        .collect();
+    let m = meta(&docs, &prices, 0);
+    let o = &m.pools["official"];
+    assert!(!m.pools.contains_key("test"));
+    assert_eq!(o.matches, 12);
+    let rounds = doc.players[0].stats.rounds as f64 * 12.0;
+    let expected = doc
+        .players
+        .iter()
+        .filter(|p| {
+            p.metrics.contains_key("rating.s_rating_v2") && p.stats.rounds as f64 * 12.0 >= 200.0
+        })
+        .count();
+    assert_eq!(o.leaderboard.len(), expected, "rounds {rounds}");
+    assert!(
+        o.leaderboard
+            .windows(2)
+            .all(|w| w[0].rating.value >= w[1].rating.value)
+    );
+    // 12 matches: the map line is reliable and carries a balance signal.
+    assert!(o.balance.iter().all(|b| b.signal != "insufficient"));
+}

@@ -54,6 +54,9 @@ pub struct AdvancedMatch {
     pub deaths: Vec<DeathAnalysis>,
     pub incidents: Vec<Incident>,
     pub heatmaps: Vec<Heatmap>,
+    /// Key moments of each round (`timeline.rs`).
+    #[serde(default)]
+    pub timeline: Vec<crate::timeline::Annotation>,
     pub models: Vec<ModelRef>,
 }
 
@@ -1126,7 +1129,9 @@ pub fn advanced(
         p.comps.extend(x.comps);
         p.samples.extend(x.samples);
     }
+    let timeline = crate::timeline::timeline(log, wpa.as_ref());
     AdvancedMatch {
+        timeline,
         players,
         duel_matrix: duel_matrix(&duels),
         duels,
