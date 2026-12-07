@@ -262,3 +262,23 @@ fn docs_are_generated_from_the_registry() {
         "docs/metrics.md is out of date: UPDATE_DOCS=1 cargo test --release --test registry"
     );
 }
+
+#[test]
+fn traceability_matrix_is_generated_from_the_registry() {
+    let path = root().join("docs/metric-matrix.md");
+    let got = matrix_markdown();
+    if std::env::var_os("UPDATE_DOCS").is_some() {
+        std::fs::write(&path, &got).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        got == want,
+        "docs/metric-matrix.md is out of date: UPDATE_DOCS=1 cargo test --release --test registry"
+    );
+    // One line per metric.
+    assert_eq!(
+        got.lines().filter(|l| l.starts_with("| `")).count(),
+        metrics().len()
+    );
+}

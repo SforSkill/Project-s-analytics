@@ -2283,3 +2283,73 @@ pub fn markdown() -> String {
     }
     s
 }
+
+/// Engine that produces a metric's components (for the traceability matrix).
+fn engine(m: &Metric) -> &'static str {
+    match m.source {
+        Source::None => "—",
+        Source::Comp(_) | Source::Samples(_) => "stats.rs / detail.rs",
+        Source::Adv => match m.category {
+            Category::Aim | Category::Crosshair | Category::Recoil => "aim.rs",
+            Category::Duels => "duel.rs",
+            Category::Impact | Category::Clutch => "winprob.rs",
+            Category::Awareness => "info.rs + tactics.rs",
+            Category::Rating => "rating.rs",
+            Category::Trading => "info.rs + aim.rs",
+            _ => "tactics.rs / adv.rs",
+        },
+    }
+}
+
+/// `docs/metric-matrix.md`: metric → data → source → precision → algorithm
+/// → test, generated from the registry.
+pub fn matrix_markdown() -> String {
+    use std::fmt::Write;
+    let mut s = String::new();
+    let _ = writeln!(s, "# Matrice de traçabilité des métriques\n");
+    let _ = writeln!(
+        s,
+        "Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test registry`). Données : toutes les métriques sont calculées sur la re-simulation déterministe du replay (état autoritaire du serveur). Précision : classe scientifique et état (voir [metrics.md](metrics.md)).\n"
+    );
+    s.push_str("| Métrique | Données (unité d'échantillon) | Source (moteur) | Précision | Algorithme | Tests |\n|---|---|---|---|---|---|\n");
+    for m in metrics() {
+        let algo = if m.formula.is_empty() {
+            format!(
+                "prévue, bloquée par {}",
+                m.blocked_by
+                    .iter()
+                    .map(label)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        } else if m.parameters.is_empty() {
+            format!("`{}`", m.formula.replace('|', "\\|"))
+        } else {
+            format!(
+                "`{}` ; {}",
+                m.formula.replace('|', "\\|"),
+                m.parameters.join(" ; ").replace('|', "\\|")
+            )
+        };
+        let _ = writeln!(
+            s,
+            "| `{}` | {} | {} | {} / {} | {} | {} |",
+            m.id,
+            if m.sample_unit.is_empty() {
+                "—"
+            } else {
+                m.sample_unit
+            },
+            engine(m),
+            label(&m.class),
+            label(&m.status),
+            algo,
+            if m.tests.is_empty() {
+                "—".to_string()
+            } else {
+                m.tests.join(", ")
+            },
+        );
+    }
+    s
+}
