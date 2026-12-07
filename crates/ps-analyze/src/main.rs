@@ -3,7 +3,7 @@
 //! ```text
 //! ps-analyze analyze  <replay.psrp> --out DIR [--data DIR] [--every N]
 //! ps-analyze validate <replay.psrp> [--data DIR]
-//! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR] [--as-humans FILE]
+//! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR] [--as-humans FILE] [--started-unix T]
 //! ps-analyze catalog [--out FILE]
 //! ps-analyze ingest --config FILE [run [--watch S] [--max N] | status | reprocess [--all]]
 //! ```
@@ -150,7 +150,16 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
         sim: cfg.clone(),
         seed,
         data_fingerprint: d.fingerprint(),
-        started_unix: 0,
+        // The recording time (models split their data by time; the meta
+        // groups matches by month). `--started-unix 0` keeps a recording
+        // byte-identical for a given seed.
+        started_unix: args.num(
+            "started-unix",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        )?,
     };
     let mut sim = Sim::new(d.clone(), level, rules, cfg, seed)?;
     let file = std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?;
@@ -321,19 +330,22 @@ fn cmd_ingest(args: &Args) -> Result<bool, String> {
     }
 }
 
-/// Rows of every model for one replay.
-struct ReplayRows {
-    win: ps_analytics::models::MatchRows,
-    duel: ps_analytics::models::MatchRows,
-}
-
-fn replay_rows(data: &Arc<GameData>, file: &str) -> Result<ReplayRows, String> {
+/// `costs <replay> [--models FILE] [--reps N]`: time of the replay
+/// re-simulation, then of each statistic family on its own (median of N).
+fn cmd_costs(args: &Args) -> Result<bool, String> {
+    let file = args.pos.get(1).ok_or("missing replay file")?;
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
-    let a =
-        analyze(data.clone(), &bytes, Options::default()).map_err(|e| format!("{file}: {e}"))?;
-    let meta = &a.document.meta;
-    let id = meta.match_id.clone();
-    let time = meta.started_unix;
+    let data = data(args)?;
+    let models: Option<ps_analytics::models::ModelSet> = match args.get("models") {
+        Some(p) => Some(
+            serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?,
+        ),
+        None => None,
+    };
+    let t = Instant::now();
+    let a = analyze(data.clone(), &bytes, Options::default()).map_err(|e| e.to_string())?;
+    let total = t.elapsed().as_secs_f64() * 1000.0;
     let prices: Vec<f64> = a
         .log
         .weapons
@@ -347,38 +359,63 @@ fn replay_rows(data: &Arc<GameData>, file: &str) -> Result<ReplayRows, String> {
                 .unwrap_or(0.0)
         })
         .collect();
-    let p = |w: u8| prices.get(w as usize).copied().unwrap_or(0.0);
-    let duels = ps_analytics::duel::duels(&a.log, &p);
-    let mk = |rows| ps_analytics::models::MatchRows {
-        match_id: id.clone(),
-        started_unix: time,
-        // Recordings made by `record-bots` (also with `--as-humans`) are
-        // development data: never human, whatever their join messages say.
-        human: !meta.bots_only && !meta.game_version.starts_with("bots/"),
-        data_fingerprint: meta.data_fingerprint.clone(),
-        rows,
-    };
+    let costs = ps_analytics::costs::measure(&a, &prices, models.as_ref(), args.num("reps", 5)?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "match_id": a.document.meta.match_id,
+            "duration_s": a.document.meta.duration_s,
+            "analysis_total_ms": total,
+            "families": costs,
+        }))
+        .map_err(|e| e.to_string())?
+    );
+    Ok(true)
+}
+
+/// Rows of every model for one replay.
+struct ReplayRows {
+    win: ps_analytics::models::MatchRows,
+    duel: ps_analytics::models::MatchRows,
+}
+
+fn replay_rows(data: &Arc<GameData>, file: &str) -> Result<ReplayRows, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let a =
+        analyze(data.clone(), &bytes, Options::default()).map_err(|e| format!("{file}: {e}"))?;
+    let f = ps_analytics::features::of(&a, data, false);
     Ok(ReplayRows {
-        win: mk(ps_analytics::winprob::win_rows(
-            &a.log, a.timers, &id, time, false,
-        )),
-        duel: mk(ps_analytics::duel::duel_rows(&duels, &id, time)),
+        win: f.win,
+        duel: f.duel,
     })
 }
 
 /// `models fit <replays…> --out models.json` and
 /// `models drift --models models.json <replays…>`.
 fn cmd_models(args: &Args) -> Result<bool, String> {
-    let data = data(args)?;
-    let files: Vec<&String> = args.pos.iter().skip(2).collect();
-    if files.is_empty() {
-        return Err("models: no replay given".into());
-    }
     let mut rows = Vec::new();
-    for f in &files {
-        match replay_rows(&data, f) {
-            Ok(r) => rows.push(r),
-            Err(e) => eprintln!("skipped: {e}"),
+    if let Some(dir) = args.get("features") {
+        // Feature store: rows written by the ingestion, no re-simulation.
+        let (files, stale) = ps_analytics::features::load_dir(std::path::Path::new(dir))?;
+        eprintln!(
+            "features: {} matches from {dir}, {stale} stale (run `ingest reprocess --all`)",
+            files.len()
+        );
+        rows.extend(files.into_iter().map(|f| ReplayRows {
+            win: f.win,
+            duel: f.duel,
+        }));
+    } else {
+        let data = data(args)?;
+        let files: Vec<&String> = args.pos.iter().skip(2).collect();
+        if files.is_empty() {
+            return Err("models: no replay given (or --features DIR)".into());
+        }
+        for f in &files {
+            match replay_rows(&data, f) {
+                Ok(r) => rows.push(r),
+                Err(e) => eprintln!("skipped: {e}"),
+            }
         }
     }
     let (win, duel): (Vec<_>, Vec<_>) = rows.into_iter().map(|r| (r.win, r.duel)).unzip();
@@ -435,7 +472,7 @@ fn cmd_models(args: &Args) -> Result<bool, String> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
             Ok(true)
         }
-        _ => Err("usage: ps-analyze models fit <replays…> --out FILE | models drift --models FILE <replays…>".into()),
+        _ => Err("usage: ps-analyze models fit (<replays…> | --features DIR) --out FILE | models drift --models FILE (<replays…> | --features DIR)".into()),
     }
 }
 
@@ -451,6 +488,7 @@ fn main() -> ExitCode {
         Some("catalog") => cmd_catalog(&args),
         Some("ingest") => cmd_ingest(&args),
         Some("models") => cmd_models(&args),
+        Some("costs") => cmd_costs(&args),
         Some("meta") => {
             let dir = args.pos.get(1).ok_or("meta: missing matches directory");
             dir.map_err(str::to_string).and_then(|dir| {
@@ -467,7 +505,7 @@ fn main() -> ExitCode {
                 })
             })
         }
-        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE] | ingest --config FILE [run|status|reprocess] | models fit|drift … | meta <matches dir>".into()),
+        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE] | ingest --config FILE [run|status|reprocess] | models fit|drift … | meta <matches dir> | costs <replay> [--models FILE] [--reps N]".into()),
     };
     match r {
         Ok(true) => ExitCode::SUCCESS,

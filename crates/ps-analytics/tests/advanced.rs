@@ -432,3 +432,85 @@ fn meta_pools_explorer_balance_and_leaderboard() {
     // 12 matches: the map line is reliable and carries a balance signal.
     assert!(o.balance.iter().all(|b| b.signal != "insufficient"));
 }
+
+/// Metamorphic properties of the meta aggregation (document order, doubling
+/// the data, adding test matches) and the feature store round trip.
+#[test]
+fn metamorphic_meta_and_feature_store() {
+    use ps_analytics::features::{self, FeatureFile};
+    use ps_analytics::meta::meta;
+    let (a, data) = analysed();
+    let prices = std::collections::BTreeMap::new();
+    let copy = |i: usize| {
+        let mut d = a.document.clone();
+        d.meta.match_id = format!("m{i}");
+        d
+    };
+    let docs: Vec<_> = (0..3).map(copy).collect();
+    let json = |m: &ps_analytics::meta::Meta| serde_json::to_string(m).unwrap();
+    // Order of the documents: same meta.
+    let mut rev = docs.clone();
+    rev.reverse();
+    assert_eq!(
+        json(&meta(&docs, &prices, 0)),
+        json(&meta(&rev, &prices, 0))
+    );
+    // Doubling the data: counts double, ratios of sums stay.
+    let doubled: Vec<_> = (0..6).map(copy).collect();
+    let (m1, m2) = (meta(&docs, &prices, 0), meta(&doubled, &prices, 0));
+    let (p1, p2) = (&m1.pools["test"], &m2.pools["test"]);
+    assert_eq!(p2.matches, 2 * p1.matches);
+    assert_eq!(p2.kills, 2 * p1.kills);
+    for id in ["general.kpr", "general.adr", "general.kast"] {
+        let v =
+            |p: &ps_analytics::meta::Pool| p.metrics[id].overall.as_ref().unwrap().value.unwrap();
+        assert!((v(p1) - v(p2)).abs() < 1e-12, "{id}");
+    }
+    // Test matches never change another pool.
+    let mut casual = a.document.clone();
+    casual.meta.match_id = "c".into();
+    casual.meta.bots_only = false;
+    casual.meta.game_version = "0.6.1".into();
+    for p in &mut casual.players {
+        p.info.bot = false;
+    }
+    let alone = meta(std::slice::from_ref(&casual), &prices, 0);
+    let mixed = meta(&[casual.clone(), copy(9)], &prices, 0);
+    for (k, p) in &alone.pools {
+        assert_eq!(
+            serde_json::to_string(p).unwrap(),
+            serde_json::to_string(&mixed.pools[k]).unwrap(),
+            "{k}"
+        );
+    }
+
+    // Feature store: the stored rows are the rows the models are fitted on.
+    let f = features::of(&a, &data, true);
+    assert!(f.current() && f.test);
+    assert!(!f.win.rows.is_empty() && !f.duel.rows.is_empty());
+    assert!(f.win.rows.iter().all(|r| r.x.len() == f.win_features.len()));
+    let back: FeatureFile = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
+    assert_eq!(back, f);
+    let dir = std::env::temp_dir().join(format!("ps-features-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (name, file) in [
+        ("a", f.clone()),
+        (
+            "b",
+            FeatureFile {
+                analysis_version: 0,
+                ..f.clone()
+            },
+        ),
+    ] {
+        std::fs::create_dir_all(dir.join(name)).unwrap();
+        std::fs::write(
+            dir.join(name).join(features::FILE_NAME),
+            serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+    }
+    let (ok, stale) = features::load_dir(&dir).unwrap();
+    assert_eq!((ok.len(), stale), (1, 1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

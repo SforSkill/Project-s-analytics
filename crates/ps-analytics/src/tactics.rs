@@ -49,6 +49,51 @@ fn teammates(r: &RoundLog, pid: Pid) -> Vec<Pid> {
 }
 
 /// Enemies with line of sight on `pid` at `tick`.
+/// Visible (observer, enemy) pairs at the track sample ticks, built once:
+/// the per-sample lookups of interference and space then cost a hash
+/// lookup instead of a scan of every exposure (`ps-analyze costs`).
+struct SampleSight(std::collections::HashMap<u32, Vec<(Pid, Pid)>>);
+
+impl SampleSight {
+    fn new(log: &MatchLog) -> Self {
+        let ticks: std::collections::HashSet<u32> =
+            log.track.samples.iter().map(|(t, _)| *t).collect();
+        let mut m: std::collections::HashMap<u32, Vec<(Pid, Pid)>> = Default::default();
+        for x in &log.exposures {
+            for f in x
+                .frames
+                .iter()
+                .filter(|f| f.visible && ticks.contains(&f.tick))
+            {
+                m.entry(f.tick).or_default().push((x.observer, x.enemy));
+            }
+        }
+        SampleSight(m)
+    }
+    /// The player sees at least one enemy.
+    fn sees_any(&self, pid: Pid, tick: u32) -> bool {
+        self.0
+            .get(&tick)
+            .is_some_and(|v| v.iter().any(|(o, _)| *o == pid))
+    }
+    /// Distinct enemies that see the player.
+    fn seen_by(&self, pid: Pid, tick: u32) -> usize {
+        let mut v: Vec<Pid> = self
+            .0
+            .get(&tick)
+            .map(|v| {
+                v.iter()
+                    .filter(|(_, e)| *e == pid)
+                    .map(|(o, _)| *o)
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort_unstable();
+        v.dedup();
+        v.len()
+    }
+}
+
 fn exposed_to(log: &MatchLog, pid: Pid, tick: u32) -> Vec<Pid> {
     log.exposures
         .iter()
@@ -568,6 +613,7 @@ pub fn interference(log: &MatchLog) -> Vec<Incident> {
         }
     }
     // Track-based incidents: runs of consecutive samples.
+    let sight = SampleSight::new(log);
     let every = log.track.every.max(1) as f64;
     let block_n = ((BLOCK_MIN_S * rate) / every).ceil() as usize;
     let red_n = ((REDUNDANT_MIN_S * rate) / every).ceil() as usize;
@@ -616,7 +662,7 @@ pub fn interference(log: &MatchLog) -> Vec<Incident> {
                         block = 0;
                     }
                     let yaw = ps_sim_core::math::wrap_degrees(pa.yaw - pb.yaw).abs();
-                    let quiet = !exposed_any(log, a.pid, *t) && !exposed_any(log, b.pid, *t);
+                    let quiet = !sight.sees_any(a.pid, *t) && !sight.sees_any(b.pid, *t);
                     let in_red = alive && d < REDUNDANT_DISTANCE && yaw < REDUNDANT_YAW && quiet;
                     if in_red {
                         red += 1;
@@ -632,16 +678,6 @@ pub fn interference(log: &MatchLog) -> Vec<Incident> {
     }
     out.sort_by_key(|i| (i.tick, i.player));
     out
-}
-
-/// The player sees at least one enemy at `tick`.
-fn exposed_any(log: &MatchLog, pid: Pid, tick: u32) -> bool {
-    log.exposures.iter().any(|x| {
-        x.observer == pid && x.start <= tick && x.end >= tick && {
-            let k = x.frames.partition_point(|f| f.tick < tick);
-            x.frames.get(k).is_some_and(|f| f.tick == tick && f.visible)
-        }
-    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -667,6 +703,7 @@ pub fn space(log: &MatchLog) -> Vec<Space> {
         })
         .collect();
     let mut lead: Vec<(f64, u32)> = vec![(0.0, 0); log.players.len()];
+    let sight = SampleSight::new(log);
     for r in crate::stats::live_rounds(log) {
         let (Some(live), Some(end)) = (r.live_tick, r.end_tick) else {
             continue;
@@ -708,7 +745,7 @@ pub fn space(log: &MatchLog) -> Vec<Space> {
                     let l = &mut lead[p.pid as usize];
                     l.0 += n - mean;
                     l.1 += 1;
-                    if team.len() >= 2 && exposed_to(log, p.pid, *t).len() >= 2 {
+                    if team.len() >= 2 && sight.seen_by(p.pid, *t) >= 2 {
                         out[p.pid as usize].attention_s += every / rate;
                     }
                 }

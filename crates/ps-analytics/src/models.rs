@@ -62,6 +62,10 @@ pub struct RegisteredModel {
     pub test: Scores,
     /// 95 % cluster bootstrap interval of the test Brier score (by match).
     pub test_brier_ci: Option<(f64, f64)>,
+    /// Test scores by cohort (`map:<id>`): a model can be calibrated
+    /// overall and wrong on one map.
+    #[serde(default)]
+    pub test_by_cohort: std::collections::BTreeMap<String, Scores>,
     /// Test-set predictions (at most 2000, evenly spaced): reference
     /// distribution for drift monitoring (PSI).
     #[serde(default)]
@@ -89,6 +93,7 @@ impl RegisteredModel {
             valid: Scores::default(),
             test: Scores::default(),
             test_brier_ci: None,
+            test_by_cohort: Default::default(),
             reference: Vec::new(),
             created_unix: 0,
             notes: vec![note.into()],
@@ -103,11 +108,15 @@ impl ModelSet {
 }
 
 /// Rows of one match, with what the registry needs to know about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MatchRows {
     pub match_id: String,
     pub started_unix: u64,
     pub human: bool,
     pub data_fingerprint: String,
+    /// Map of the match: the cohort of the per-cohort test scores.
+    #[serde(default)]
+    pub map: String,
     pub rows: Vec<Row>,
 }
 
@@ -188,6 +197,23 @@ pub fn fit(
     } else {
         ModelStatus::Validated
     };
+    let map_of: std::collections::BTreeMap<&str, &str> = matches
+        .iter()
+        .map(|m| (m.match_id.as_str(), m.map.as_str()))
+        .collect();
+    let mut cohorts: std::collections::BTreeMap<String, Vec<Row>> = Default::default();
+    for r in &test {
+        if let Some(m) = map_of.get(r.group.as_str()).filter(|m| !m.is_empty()) {
+            cohorts
+                .entry(format!("map:{m}"))
+                .or_default()
+                .push(r.clone());
+        }
+    }
+    let test_by_cohort = cohorts
+        .iter()
+        .map(|(k, rs)| (k.clone(), eval(rs)))
+        .collect();
     let mut fps: Vec<String> = matches.iter().map(|m| m.data_fingerprint.clone()).collect();
     fps.sort();
     fps.dedup();
@@ -213,6 +239,7 @@ pub fn fit(
         valid: v,
         test: t,
         test_brier_ci,
+        test_by_cohort,
         reference,
         created_unix,
         notes,
@@ -245,6 +272,7 @@ mod tests {
                     started_unix: m as u64,
                     human,
                     data_fingerprint: "f".into(),
+                    map: if m % 2 == 0 { "a".into() } else { "b".into() },
                     rows,
                 }
             })
@@ -259,6 +287,12 @@ mod tests {
         let slope = m.model.coef[0] / m.model.sd[0];
         assert!((slope - 2.0).abs() < 0.5, "{slope}");
         assert!(m.test.brier < m.test.brier_base);
+        // Per-cohort scores partition the test rows.
+        assert_eq!(m.test_by_cohort.len(), 2);
+        assert_eq!(
+            m.test_by_cohort.values().map(|c| c.n).sum::<usize>(),
+            m.test.n
+        );
         // Groups never straddle the split.
         assert_eq!(
             m.training.rows_train + m.training.rows_valid + m.training.rows_test,

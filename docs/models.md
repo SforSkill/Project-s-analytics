@@ -28,3 +28,10 @@ Chaque document d'analyse liste les modèles utilisés (`advanced.models` : id, 
 ## État au 7 décembre 2026
 
 Ajusté sur 24 matchs de bots simulés (3 cartes × 8 graines) : `win` Brier de test 0,184 (base 0,244), AUC 0,79, pente de calibration 0,95 ; `duel` Brier 0,190 (base 0,250), AUC 0,78, pente 1,08. Statut `experimental` : **aucune conclusion sur le jeu humain**. PSI sur deux matchs nouveaux : 0,07 et 0,003 (stable).
+
+
+## Feature store et cohortes (7 décembre 2026)
+
+- **Lecture des caractéristiques** : `models fit --features <matches>` lit les `features.json` écrits par l'ingestion. Un fichier n'est réutilisé que si son format, sa version d'analyse et ses noms de caractéristiques correspondent au code. Sinon, il est compté comme périmé et il faut lancer `ingest reprocess --all`.
+- **Scores par cohorte** : chaque modèle enregistre ses scores de test par cohorte (`test_by_cohort`, clé `map:<id>`) : Brier, log loss, calibration et AUC. Un modèle peut être calibré dans l'ensemble et faux sur une carte.
+- **Date des enregistrements** : `record-bots` enregistre désormais l'heure de l'enregistrement (`--started-unix 0` pour un replay reproductible octet par octet). Le découpage temporel et les tendances mensuelles de la méta en dépendent.

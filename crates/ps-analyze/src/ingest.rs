@@ -436,14 +436,25 @@ pub fn process(
         ingested_unix: now,
         pipeline: PIPELINE.into(),
     });
+    let features = ps_analytics::features::of(&a, &game, test || a.document.meta.bots_only);
     match output::write_match(&cfg.matches, game, &bytes, &a, true) {
-        Ok(dir) => (
-            Outcome::Done {
-                match_id: a.document.meta.match_id.clone(),
-                dir,
-            },
-            Some(fp),
-        ),
+        Ok(dir) => {
+            // Feature store: written after match.json, in the same folder.
+            let fpath = dir.join(ps_analytics::features::FILE_NAME);
+            if let Err(e) = serde_json::to_vec(&features)
+                .map_err(|e| e.to_string())
+                .and_then(|b| output::write(&fpath, &b))
+            {
+                return (Outcome::Failed(e), Some(fp));
+            }
+            (
+                Outcome::Done {
+                    match_id: a.document.meta.match_id.clone(),
+                    dir,
+                },
+                Some(fp),
+            )
+        }
         Err(e) => (Outcome::Failed(e), Some(fp)),
     }
 }
