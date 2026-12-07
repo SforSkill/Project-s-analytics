@@ -21,6 +21,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const META_FORMAT: u32 = 1;
+pub const BUY_KEYS: [&str; 6] = [
+    "eco_vs_force",
+    "eco_vs_full",
+    "force_vs_eco",
+    "force_vs_full",
+    "full_vs_eco",
+    "full_vs_force",
+];
 pub const MIN_MATCHES: usize = 10;
 const Z: f64 = 1.959_963_984_540_054;
 
@@ -81,7 +89,9 @@ pub struct Pool {
     pub human_players: usize,
     pub maps: Vec<MapLine>,
     pub weapons: Vec<WeaponLine>,
-    /// Round win rate of each side's buy (eco, force, full), from the side's view.
+    /// Round win rate of a side's buy against the other side's buy
+    /// (`full_vs_eco`…), from the first side's view. Rounds where both sides
+    /// buy the same are left out (one side always wins: the rate is 50 %).
     pub buys: BTreeMap<String, Option<Rate>>,
     /// Attack round win rate by equipment difference (attack − defense), in
     /// 2000-credit bins: the balancing curve of the economy.
@@ -212,6 +222,7 @@ fn pool(ds: &[&MatchDocument], prices: &BTreeMap<String, u32>) -> Pool {
                 a.0 += 1.0;
             }
             let mut eq = [0.0f64; 2];
+            let mut kinds = [""; 2];
             for side in [Side::Attack, Side::Defense] {
                 let rs: Vec<_> = r.roster.iter().filter(|x| x.side == side).collect();
                 if rs.is_empty() {
@@ -228,11 +239,21 @@ fn pool(ds: &[&MatchDocument], prices: &BTreeMap<String, u32>) -> Pool {
                         BuyKind::Full => 2,
                     }] += 1;
                 }
-                let k = ["eco", "force", "full"][(0..3).max_by_key(|j| (count[*j], *j)).unwrap()];
-                let e = b.entry(k).or_insert((0.0, 0.0));
-                e.1 += 1.0;
-                if r.winner == Some(side) {
-                    e.0 += 1.0;
+                kinds[i] =
+                    ["eco", "force", "full"][(0..3).max_by_key(|j| (count[*j], *j)).unwrap()];
+            }
+            if !kinds[0].is_empty() && !kinds[1].is_empty() && kinds[0] != kinds[1] {
+                for (i, side) in [(0, Side::Attack), (1, Side::Defense)] {
+                    let key = BUY_KEYS
+                        .iter()
+                        .find(|k| **k == format!("{}_vs_{}", kinds[i], kinds[1 - i]))
+                        .copied()
+                        .unwrap_or("other");
+                    let e = b.entry(key).or_insert((0.0, 0.0));
+                    e.1 += 1.0;
+                    if r.winner == Some(side) {
+                        e.0 += 1.0;
+                    }
                 }
             }
             let bin = (((eq[0] - eq[1]) / 2000.0).round() as i32).clamp(-10, 10) * 2000;
