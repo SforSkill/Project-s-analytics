@@ -708,6 +708,7 @@ mod intelligence {
             score: [13, 7],
             winner_squad: Some(0),
             finished: true,
+            source: None,
         }
     }
 

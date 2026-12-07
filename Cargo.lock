@@ -363,6 +363,7 @@ name = "ps-analytics"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "ps-hitreg",
  "ps-replay",
  "ps-rules",
  "ps-sim",
@@ -381,11 +382,15 @@ name = "ps-analyze"
 version = "0.1.0"
 dependencies = [
  "ps-analytics",
+ "ps-replay",
  "ps-rules",
  "ps-sim",
  "ps-sim-core",
  "ps-sim-net",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "toml",
 ]
 
 [[package]]

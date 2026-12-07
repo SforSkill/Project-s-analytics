@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+mod adv_defs;
+
 /// Version of the catalog format (not of the metrics: each has its own).
 pub const CATALOG_VERSION: u32 = 1;
 
@@ -187,6 +189,10 @@ pub enum Aggregation {
     Ratio,
     /// Median of the pooled samples.
     Median,
+    /// Kaplan–Meier median of pooled censored durations: a sample `v < 0` is
+    /// censored at `−v − 0.5` (the event had not happened when observation
+    /// stopped).
+    SurvivalMedian,
 }
 
 /// Interval shown with a value over several matches.
@@ -221,6 +227,8 @@ pub enum Dim {
     Grenade,
     /// Kills in the round (2k…5k).
     RoundKills,
+    /// Primary cause of a death (Death Cause Analysis).
+    Cause,
 }
 
 /// Global rules a metric follows; documented once in `docs/metrics.md`.
@@ -322,6 +330,8 @@ pub struct Ctx<'a> {
     pub rating: Option<f64>,
     /// Match result for the player's squad; `None` if unfinished or drawn.
     pub won: Option<bool>,
+    /// Output of the advanced engines (analysis v4), when they ran.
+    pub adv: Option<&'a crate::adv::PlayerAdvanced>,
 }
 
 type CompFn = fn(&Ctx) -> Comp;
@@ -332,6 +342,8 @@ pub enum Source {
     None,
     Comp(CompFn),
     Samples(SampleFn),
+    /// Read from [`crate::adv::PlayerAdvanced`] under the metric id.
+    Adv,
 }
 
 #[derive(Clone, Serialize)]
@@ -486,13 +498,17 @@ impl Metric {
     fn finish(mut self) -> Self {
         let mut v = vec!["stat", "trend", "compare", "by_match_field"];
         match self.aggregation {
-            Aggregation::Median => v.extend(["histogram"]),
+            Aggregation::Median | Aggregation::SurvivalMedian => v.extend(["histogram"]),
             Aggregation::Ratio | Aggregation::Sum => v.extend(["per_match_distribution"]),
         }
         if !self.dims.is_empty() {
             v.push("breakdown");
         }
-        if self.status == Status::Planned || self.status == Status::NeedsData {
+        if self.aggregation == Aggregation::SurvivalMedian {
+            v.push("survival_curve");
+        }
+        if self.status == Status::Planned || (self.status == Status::NeedsData && !self.computed())
+        {
             v.clear();
         }
         self.views = v;
@@ -2083,6 +2099,12 @@ fn build() -> Vec<Metric> {
     ] {
         p.push(m);
     }
+    for m in adv_defs::defs() {
+        match v.iter().position(|x| x.id == m.id) {
+            Some(i) => v[i] = m,
+            None => v.push(m),
+        }
+    }
     for m in &mut v {
         if m.description.fr.is_empty() {
             m.description = Text {
@@ -2109,6 +2131,16 @@ pub fn components(c: &Ctx) -> (BTreeMap<String, Comp>, BTreeMap<String, Vec<f32>
             }
             Source::Samples(f) => {
                 samples.insert(m.id.to_string(), f(&c.detail.samples).clone());
+            }
+            Source::Adv => {
+                if let Some(a) = c.adv {
+                    if let Some(x) = a.comps.get(m.id) {
+                        comps.insert(m.id.to_string(), x.clone());
+                    }
+                    if let Some(x) = a.samples.get(m.id) {
+                        samples.insert(m.id.to_string(), x.clone());
+                    }
+                }
             }
         }
     }

@@ -51,7 +51,10 @@ fn declarations_are_complete() {
         );
         if m.computed() {
             assert!(
-                matches!(m.status, Status::Tested | Status::Experimental),
+                matches!(
+                    m.status,
+                    Status::Tested | Status::Experimental | Status::NeedsData
+                ),
                 "{}",
                 m.id
             );
@@ -67,8 +70,22 @@ fn declarations_are_complete() {
             }
             // Classes C, D and E carry interpretation: never « tested » as if exact,
             // unless their rule is a fixed documented parameter.
+            // A model-based value exists only with a registered model, and is
+            // never « tested »: its status is the model's.
             if matches!(m.class, Class::Probabilistic | Class::Counterfactual) {
-                panic!("{}: no model is calibrated yet", m.id);
+                assert_eq!(m.status, Status::NeedsData, "{}: model-based", m.id);
+                assert!(
+                    m.parameters.iter().any(|p| p.starts_with("model = ")),
+                    "{}: which model",
+                    m.id
+                );
+            }
+            if m.status == Status::NeedsData {
+                assert!(
+                    matches!(m.class, Class::Probabilistic | Class::Counterfactual),
+                    "{}: needs_data is for model-based metrics",
+                    m.id
+                );
             }
             if m.class == Class::Contextual && m.status == Status::Tested {
                 assert!(
@@ -128,12 +145,17 @@ fn empty_player_gives_unavailable_ratios_not_zero() {
         detail: &detail,
         rating: None,
         won: None,
+        adv: None,
     });
     for m in metrics().iter().filter(|m| m.computed()) {
         match m.aggregation {
-            Aggregation::Ratio => assert_eq!(comps[m.id].value(), None, "{}", m.id),
+            Aggregation::Ratio => {
+                assert_eq!(comps.get(m.id).and_then(|c| c.value()), None, "{}", m.id)
+            }
             Aggregation::Sum => {}
-            Aggregation::Median => assert!(samples[m.id].is_empty(), "{}", m.id),
+            Aggregation::Median | Aggregation::SurvivalMedian => {
+                assert!(samples.get(m.id).is_none_or(|s| s.is_empty()), "{}", m.id)
+            }
         }
     }
 }
@@ -189,6 +211,7 @@ fn breakdowns_sum_to_the_total() {
         detail: &detail,
         rating: None,
         won: Some(true),
+        adv: None,
     });
     for (id, c) in &comps {
         for (dim, parts) in &c.by {

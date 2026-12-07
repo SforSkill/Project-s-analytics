@@ -5,9 +5,13 @@
 //! ps-analyze validate <replay.psrp> [--data DIR]
 //! ps-analyze record-bots --map MAP --bots N --out FILE [--profile P] [--seed S] [--minutes M] [--data DIR] [--as-humans FILE]
 //! ps-analyze catalog [--out FILE]
+//! ps-analyze ingest --config FILE [run [--watch S] [--max N] | status | reprocess [--all]]
 //! ```
 //! `--data` defaults to `PS_CONTENT_DIR`, then to a `Project-s-content`
 //! checkout next to the working directory (same lookup as the server).
+
+mod ingest;
+mod output;
 
 use ps_analytics::{Options, analyze};
 use ps_sim::{GameData, Level, Sim, SimConfig};
@@ -64,13 +68,6 @@ fn data(args: &Args) -> Result<Arc<GameData>, String> {
         .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    // Write then rename: a reader never sees a half-written file.
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
 fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
     let file = args.pos.get(1).ok_or("missing replay file")?;
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
@@ -81,6 +78,13 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         &bytes,
         Options {
             sample_every: args.num("every", 4)?,
+            models: match args.get("models") {
+                Some(p) => Some(std::sync::Arc::new(
+                    serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| e.to_string())?)
+                        .map_err(|e| e.to_string())?,
+                )),
+                None => None,
+            },
         },
     )
     .map_err(|e| e.to_string())?;
@@ -105,58 +109,17 @@ fn cmd_analyze(args: &Args, out: Option<&str>) -> Result<bool, String> {
         );
     }
     if let Some(out) = out {
-        let dir = Path::new(out).join(&doc.meta.match_id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        for (c, r) in a.chunks.iter().zip(&doc.replay) {
-            write(&dir.join(&r.file), &c.bytes)?;
-        }
-        let shots = serde_json::to_vec(&a.shots).map_err(|e| e.to_string())?;
-        write(&dir.join("shots.json"), &shots)?;
-        let damages = serde_json::to_vec(&a.damages).map_err(|e| e.to_string())?;
-        write(&dir.join("damage.json"), &damages)?;
-        let sightings = serde_json::to_vec(&a.sightings).map_err(|e| e.to_string())?;
-        write(&dir.join("sightings.json"), &sightings)?;
-        // Counterfactual retries of the human deaths (`whatif`): a second,
-        // shorter pass on the replay. Bots-only matches have none.
-        let w = ps_analytics::whatif::retries(data.clone(), &bytes, &a.log.players, &doc.kills)?;
-        eprintln!(
-            "  whatif: {} retries ({} bot deaths skipped, {} past the limit)",
-            w.retries.len(),
-            w.skipped_bots,
-            w.skipped_limit
-        );
-        let whatif = serde_json::to_vec(&w).map_err(|e| e.to_string())?;
-        write(&dir.join("whatif.json"), &whatif)?;
-        // The registry that defines the metrics of this output, beside the
-        // match directories: the website reads it with the matches.
-        write(&Path::new(out).join("catalog.json"), &catalog_json()?)?;
-        // Written last: its presence means the match directory is complete.
-        let json = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
-        write(&dir.join("match.json"), &json)?;
-        let total: usize = doc.replay.iter().map(|r| r.bytes).sum();
-        eprintln!(
-            "  wrote {} (match.json {} KB, shots {} KB, track {} KB in {} chunks; replay {} KB)",
-            dir.display(),
-            json.len() / 1024,
-            shots.len() / 1024,
-            total / 1024,
-            doc.replay.len(),
-            bytes.len() / 1024
-        );
+        let dir = output::write_match(Path::new(out), data.clone(), &bytes, &a, false)?;
         println!("{}", dir.display());
     }
     Ok(doc.validation.ok())
 }
 
-fn catalog_json() -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(&ps_analytics::registry::catalog()).map_err(|e| e.to_string())
-}
-
 /// The Metric Registry as JSON: to stdout, or to `--out`.
 fn cmd_catalog(args: &Args) -> Result<bool, String> {
-    let json = catalog_json()?;
+    let json = output::catalog_json()?;
     match args.get("out") {
-        Some(path) => write(Path::new(path), &json)?,
+        Some(path) => output::write(Path::new(path), &json)?,
         None => println!("{}", String::from_utf8_lossy(&json)),
     }
     Ok(true)
@@ -317,6 +280,47 @@ fn cmd_record(args: &Args) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The automatic pipeline (`ingest`): see `ingest.rs`.
+fn cmd_ingest(args: &Args) -> Result<bool, String> {
+    let cfg = ingest::Config::load(Path::new(args.get("config").ok_or("--config required")?))?;
+    match args.pos.get(1).map(String::as_str).unwrap_or("run") {
+        "run" => {
+            let watch: u64 = args.num("watch", 0)?;
+            let max: usize = args.num("max", usize::MAX)?;
+            loop {
+                let c = ingest::run(&cfg, max)?;
+                eprintln!("ingest: {c:?}");
+                if watch == 0 {
+                    return Ok(c.get("failed").copied().unwrap_or(0) == 0);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(watch));
+            }
+        }
+        "status" => {
+            let st = ingest::State::load(&cfg.state)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&st.counts()).map_err(|e| e.to_string())?
+            );
+            for j in st.jobs.values().filter(|j| j.error.is_some()) {
+                println!(
+                    "{:.12} {:?}: {}",
+                    j.sha256,
+                    j.status,
+                    j.error.as_deref().unwrap_or("")
+                );
+            }
+            Ok(true)
+        }
+        "reprocess" => {
+            let n = ingest::reprocess(&cfg, args.get("all").is_some())?;
+            eprintln!("ingest: {n} jobs queued again");
+            Ok(true)
+        }
+        other => Err(format!("ingest: unknown command {other}")),
+    }
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
     let r = match args.pos.first().map(String::as_str) {
@@ -327,7 +331,8 @@ fn main() -> ExitCode {
         Some("validate") => cmd_analyze(&args, None),
         Some("record-bots") => cmd_record(&args),
         Some("catalog") => cmd_catalog(&args),
-        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE]".into()),
+        Some("ingest") => cmd_ingest(&args),
+        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE] | ingest --config FILE [run|status|reprocess]".into()),
     };
     match r {
         Ok(true) => ExitCode::SUCCESS,
