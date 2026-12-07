@@ -157,6 +157,7 @@ pub fn advanced(
     prices: &dyn Fn(u8) -> f64,
 ) -> AdvancedMatch {
     let rate = log.tick_rate as f64;
+    let duel_window = (DUEL_WINDOW_S * rate).round() as u32;
     let ms = |t: u32| (t as f64 * 1000.0 / rate) as f32;
     let n = log.players.len();
     let info = InfoIndex::new(log);
@@ -513,6 +514,38 @@ pub fn advanced(
             d.iter()
                 .map(|x| mine(x)[4] as f32)
                 .filter(|v| *v > 0.0)
+                .collect(),
+        );
+        // First damage between the two inside the duel window, and its conversion.
+        let first_dmg = |x: &Duel| -> Option<Pid> {
+            let end = x.decided_tick.unwrap_or(x.start + duel_window);
+            log.damages
+                .iter()
+                .filter(|dm| {
+                    dm.round == x.round
+                        && !dm.team_damage
+                        && dm.tick >= x.start
+                        && dm.tick <= end
+                        && matches!((dm.attacker, dm.victim), (Some(p), v) if (p == x.a && v == x.b) || (p == x.b && v == x.a))
+                })
+                .min_by_key(|dm| dm.tick)
+                .and_then(|dm| dm.attacker)
+        };
+        let first: Vec<&&Duel> = decided
+            .iter()
+            .filter(|x| first_dmg(x) == Some(pid))
+            .copied()
+            .collect();
+        a.ratio(
+            "duels.first_damage_conversion",
+            first.iter().filter(|x| won(x)).count() as f64,
+            first.len() as f64,
+        );
+        a.samples(
+            "duels.decision_time",
+            decided
+                .iter()
+                .filter_map(|x| Some(ms(x.decided_tick?.checked_sub(x.start)?)))
                 .collect(),
         );
         if let (Some(pd), Some(m)) = (&pduels, duel_model) {

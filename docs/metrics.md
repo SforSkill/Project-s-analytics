@@ -2,7 +2,7 @@
 
 Fichier généré par `tests/registry.rs` depuis `crates/ps-analytics/src/registry.rs` : ne pas modifier à la main (`UPDATE_DOCS=1 cargo test --release --test registry`).
 
-Catalogue v1, analyse v4. **299** métriques déclarées : **82** testées, **164** expérimentales, **22** en attente de données, **31** prévues (non calculées).
+Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **166** expérimentales, **22** en attente de données, **31** prévues (non calculées).
 
 ## Lire ce registre
 
@@ -202,6 +202,8 @@ Catalogue v1, analyse v4. **299** métriques déclarées : **82** testées, **16
 | `duels.health_disadvantage_win_rate` | Victoire avec moins de vie | contextual | experimental | proportion | ratio | `won / decided \| Δhealth ≤ −30` | duels (10) | duel_window = 3 s ; peek_speed = 135 u/s |
 | `duels.first_sight_rate` | Vu en premier | contextual | experimental | proportion | ratio | `duels seen first / duels` | duels (20) | duel_window = 3 s ; peek_speed = 135 u/s |
 | `duels.reaction_advantage` | Avance de vue | contextual | experimental | milliseconds | median | `median(t(enemy sees) − t(player sees)) > 0` | duels seen first (10) | duel_window = 3 s ; peek_speed = 135 u/s |
+| `duels.first_damage_conversion` | Conversion du premier dégât | contextual | experimental | proportion | ratio | `duels won after own first damage / decided duels with own first damage` | duels (15) | duel_window = 3 s ; peek_speed = 135 u/s |
+| `duels.decision_time` | Durée des duels | direct | experimental | milliseconds | median | `median(t_decided − t_start)` | duels (15) | duel_window = 3 s ; peek_speed = 135 u/s |
 | `duels.difficulty` | Difficulté des duels | probabilistic | needs_data | proportion | ratio | `Σ (1 − xD) / decided` | decided duels (10) | model = duel |
 
 ## Ouvertures

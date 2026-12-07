@@ -216,6 +216,8 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `duels.health_disadvantage_win_rate` | duels | duel.rs | contextual / experimental | `won / decided \| Δhealth ≤ −30` ; duel_window = 3 s ; peek_speed = 135 u/s | advanced::components_match_the_engines |
 | `duels.first_sight_rate` | duels | duel.rs | contextual / experimental | `duels seen first / duels` ; duel_window = 3 s ; peek_speed = 135 u/s | advanced::components_match_the_engines |
 | `duels.reaction_advantage` | duels seen first | duel.rs | contextual / experimental | `median(t(enemy sees) − t(player sees)) > 0` ; duel_window = 3 s ; peek_speed = 135 u/s | advanced::components_match_the_engines |
+| `duels.first_damage_conversion` | duels | duel.rs | contextual / experimental | `duels won after own first damage / decided duels with own first damage` ; duel_window = 3 s ; peek_speed = 135 u/s | advanced::components_match_the_engines |
+| `duels.decision_time` | duels | duel.rs | direct / experimental | `median(t_decided − t_start)` ; duel_window = 3 s ; peek_speed = 135 u/s | advanced::components_match_the_engines |
 | `duels.difficulty` | decided duels | duel.rs | probabilistic / needs_data | `Σ (1 − xD) / decided` ; model = duel | advanced::components_match_the_engines |
 | `impact.wpa_per_round` | rounds | winprob.rs | probabilistic / needs_data | `WPA / rounds` ; model = win | advanced::components_match_the_engines |
 | `impact.kill_value_shared` | — | winprob.rs | probabilistic / needs_data | `Σ Δp(kill) · own damage / team damage` ; model = win | advanced::components_match_the_engines |
