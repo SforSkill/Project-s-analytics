@@ -21,6 +21,9 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `general.damage_taken_per_round` | rounds | stats.rs / detail.rs | derived / tested | `Σ damage taken / Σ rounds` | — |
 | `general.damage_diff_per_round` | rounds | stats.rs / detail.rs | derived / tested | `(Σ damage − Σ damage taken) / Σ rounds` | — |
 | `general.kast` | rounds | stats.rs / detail.rs | contextual / tested | `rounds with K ∨ A ∨ S ∨ T / Σ rounds` ; trade_window = 5 s | formulas::kast_adr_kd_and_opening |
+| `adapt.after_loss_kast` | rounds | stats.rs / detail.rs | contextual / experimental | `KAST rounds after a lost round / rounds after a lost round` ; trade_window = 5 s | formulas::kast_after_a_loss_a_win_and_a_losing_streak |
+| `adapt.after_win_kast` | rounds | stats.rs / detail.rs | contextual / experimental | `KAST rounds after a won round / rounds after a won round` ; trade_window = 5 s | formulas::kast_after_a_loss_a_win_and_a_losing_streak |
+| `adapt.after_streak_kast` | rounds | stats.rs / detail.rs | contextual / experimental | `KAST rounds after ≥ 2 lost rounds / such rounds` ; streak = 2 rounds ; trade_window = 5 s | formulas::kast_after_a_loss_a_win_and_a_losing_streak |
 | `general.survival` | rounds | stats.rs / detail.rs | direct / tested | `rounds survived / Σ rounds` | — |
 | `general.hs_kill_rate` | kills | stats.rs / detail.rs | direct / tested | `Σ headshot kills / Σ kills` | — |
 | `general.multikill_rate` | rounds | stats.rs / detail.rs | direct / tested | `rounds with ≥ 2 kills / Σ rounds` | — |
@@ -171,9 +174,9 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `technical.frametime_p99` | — | — | direct / planned | prévue, bloquée par client_telemetry | — |
 | `technical.ping` | — | — | direct / planned | prévue, bloquée par client_telemetry | — |
 | `technical.packet_loss` | — | — | direct / planned | prévue, bloquée par client_telemetry | — |
-| `rating.s_aim` | — | — | derived / planned | prévue, bloquée par human_data | — |
-| `rating.s_position` | — | — | contextual / planned | prévue, bloquée par navmesh, human_data | — |
-| `rating.s_impact` | — | — | probabilistic / planned | prévue, bloquée par round_model | — |
+| `rating.s_aim` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_position` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_impact` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
 | `aim.engagements` | engagements | aim.rs | direct / experimental | `Σ exposures` | advanced::components_match_the_engines |
 | `aim.engagement_kill_rate` | engagements | aim.rs | derived / experimental | `engagements with kill / engagements` | advanced::components_match_the_engines |
 | `aim.engagement_hit_rate` | engagements | aim.rs | derived / experimental | `engagements with a hit / engagements` | advanced::components_match_the_engines |
@@ -254,4 +257,49 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `objective.bomb_carry_share` | attack seconds alive | tactics.rs / adv.rs | direct / experimental | `seconds with the bomb / attack seconds alive` | advanced::components_match_the_engines |
 | `objective.interrupted_rate` | attempts | tactics.rs / adv.rs | direct / experimental | `deaths while acting / attempts` | advanced::components_match_the_engines |
 | `movement.speed_at_death` | deaths | tactics.rs / adv.rs | derived / experimental | `median(\|Δpos\| / Δt)` | advanced::components_match_the_engines |
+| `death.while_blind_share` | deaths | tactics.rs / adv.rs | direct / experimental | `deaths while blind / deaths` ; blind_alpha = 0.5 | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.through_smoke_share` | deaths | tactics.rs / adv.rs | direct / experimental | `deaths through smoke / deaths` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.wallbanged_share` | deaths | tactics.rs / adv.rs | direct / experimental | `penetrating killing shots / deaths` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.headshot_share` | deaths | tactics.rs / adv.rs | direct / experimental | `headshot deaths / deaths` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.height_disadvantage_share` | deaths | tactics.rs / adv.rs | contextual / experimental | `deaths with killer ≥ 64 u higher / deaths with both positions` ; height_delta = 64 u | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.time_in_round` | deaths | tactics.rs / adv.rs | direct / experimental | `median(t_death − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `death.distance` | deaths | tactics.rs / adv.rs | direct / experimental | `median(\|killer − victim\|)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `kills.time_in_round` | kills | tactics.rs / adv.rs | direct / experimental | `median(t_kill − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `kills.first_bullet_share` | kills | tactics.rs / adv.rs | direct / experimental | `kills with recoil index 0 / kills with a shot at the kill tick` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `kills.one_hit_share` | kills | tactics.rs / adv.rs | direct / experimental | `kills with 1 damage event / kills with damage` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `kills.height_advantage_share` | kills | tactics.rs / adv.rs | contextual / experimental | `kills ≥ 64 u above / kills with both positions` ; height_delta = 64 u | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `objective.post_plant_kill_share` | kills | tactics.rs / adv.rs | direct / experimental | `kills after plant / kills` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `economy.enemy_value_destroyed` | rounds | tactics.rs / adv.rs | direct / experimental | `Σ victim value / rounds` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `economy.value_at_death` | deaths | tactics.rs / adv.rs | direct / experimental | `median(own value at death)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `economy.save_rate` | rounds | tactics.rs / adv.rs | contextual / experimental | `rounds lost and survived / rounds lost` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `impact.round_win_with_kill` | rounds | winprob.rs | contextual / experimental | `rounds won with ≥ 1 kill / rounds with ≥ 1 kill` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `impact.multikill_conversion` | rounds | winprob.rs | contextual / experimental | `rounds won with ≥ 2 kills / rounds with ≥ 2 kills` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `impact.opening_kill_conversion` | rounds | winprob.rs | contextual / experimental | `rounds won after own opening kill / opening kills` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `impact.opening_death_loss_rate` | rounds | winprob.rs | contextual / experimental | `rounds lost after own opening death / opening deaths` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `opening.traded_rate` | rounds | tactics.rs / adv.rs | direct / experimental | `traded opening deaths / opening deaths` ; trade_window = 5 s | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `opening.timing` | rounds | tactics.rs / adv.rs | direct / experimental | `median(t_first_kill − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `general.alive_share` | rounds | tactics.rs / adv.rs | direct / experimental | `Σ time alive / Σ live round time` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `general.first_contact_time` | rounds | tactics.rs / adv.rs | direct / experimental | `median(first engagement − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `trading.trader_distance` | trades | info.rs + aim.rs | direct / experimental | `median(\|trader − traded death\|)` ; trade_window = 5 s | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `movement.jumps_per_round` | rounds | tactics.rs / adv.rs | direct / experimental | `ground → air transitions / rounds` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `positioning.nearest_teammate_distance` | rounds | tactics.rs / adv.rs | direct / experimental | `median(min \|p − teammate\|), 1 s` ; every = 1 s | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `objective.bomb_drops_per_carry` | rounds | tactics.rs / adv.rs | direct / experimental | `drops / rounds carried` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `objective.plant_timing` | plants | tactics.rs / adv.rs | direct / experimental | `median(t_planted − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `objective.defuse_duration` | defuses | tactics.rs / adv.rs | direct / experimental | `median(t_defused − t_defuse_started)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `utility.enemies_per_flash` | flashes | tactics.rs / adv.rs | direct / experimental | `enemies blinded / flashes thrown` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `utility.self_flash_rate` | flashes | tactics.rs / adv.rs | direct / experimental | `flashes blinding the thrower / flashes thrown` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `utility.wasted_flash_rate` | flashes | tactics.rs / adv.rs | direct / experimental | `flashes with no enemy blinded / flashes thrown` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `utility.smoke_time_per_round` | rounds | tactics.rs / adv.rs | direct / experimental | `Σ smoke duration / rounds` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `utility.first_throw_time` | rounds | tactics.rs / adv.rs | direct / experimental | `median(first throw − t_live)` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `teamplay.damage_contribution_rate` | kills | tactics.rs / adv.rs | direct / experimental | `team kills of enemies damaged first / team kills of enemies` | formulas::extra_context_metrics, advanced::components_match_the_engines |
+| `adapt.position_repeat_rate` | deaths | tactics.rs / adv.rs | contextual / experimental | `deaths near an earlier death / deaths` ; repeat_radius = 400 u | advanced::components_match_the_engines |
+| `adapt.kill_position_repeat_rate` | kills | tactics.rs / adv.rs | contextual / experimental | `kills near an earlier kill / kills` ; repeat_radius = 400 u | advanced::components_match_the_engines |
+| `rating.s_movement` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_decision` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_space` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_team` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_awareness` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_utility` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_economy` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
+| `rating.s_adapt` | rounds | scores.rs | derived / experimental | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` ; docs/s-scores.md ; min_components = 2 ; min_sample = 5 | advanced::subscores_are_bounded_and_centred_on_the_lobby |
 | `rating.s_rating_v2` | rounds | rating.rs | derived / experimental | `Σ wᵢ · 2xᵢ/(xᵢ + refᵢ), shrunk (n·S + 10)/(n + 10)` ; docs/s-rating.md | advanced::components_match_the_engines |

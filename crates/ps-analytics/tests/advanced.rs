@@ -240,3 +240,44 @@ fn duel_winners_killed_the_other_and_shot_errors_decompose() {
     assert_eq!(pairs as usize, full.duels.len());
     assert!(full.deaths.iter().all(|x| !x.factors.is_empty()));
 }
+
+#[test]
+fn subscores_are_bounded_and_centred_on_the_lobby() {
+    let (a, _) = analysed();
+    let players = &a.document.players;
+    let mut computed = 0;
+    for s in ps_analytics::scores::SUBSCORES {
+        let vals: Vec<f64> = players
+            .iter()
+            .filter_map(|p| p.metrics.get(s.id))
+            .map(|c| c.n / c.d.unwrap())
+            .collect();
+        // A component that is 0 for the whole lobby has no reference (bots
+        // never die from a blindside, for instance): the score is absent.
+        if vals.is_empty() {
+            continue;
+        }
+        computed += 1;
+        assert!(
+            vals.iter().all(|v| (0.0..2.0).contains(v)),
+            "{} {vals:?}",
+            s.id
+        );
+        // Each component is centred on the lobby: the scores spread on both sides of 1.
+        let mean = vals.iter().sum::<f64>() / vals.len() as f64;
+        assert!((0.5..1.5).contains(&mean), "{} mean {mean}", s.id);
+    }
+    assert!(computed >= 8, "{computed} sub-scores computed");
+    // Every declared sub-score is in SUBSCORES and vice versa.
+    let declared: Vec<&str> = ps_analytics::registry::metrics()
+        .iter()
+        .filter(|m| matches!(m.source, Source::Score))
+        .map(|m| m.id)
+        .collect();
+    let defined: Vec<&str> = ps_analytics::scores::SUBSCORES
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(declared.len(), defined.len());
+    assert!(defined.iter().all(|d| declared.contains(d)));
+}

@@ -315,6 +315,21 @@ pub fn analyze(
             }
         })
         .collect();
+    let mut players: Vec<PlayerEntry> = players;
+    // Sub-scores: each player against the lobby of this match (scores.rs).
+    let scored = crate::scores::subscores(
+        &players
+            .iter()
+            .map(|p| (&p.metrics, &p.samples, p.stats.rounds as f64))
+            .collect::<Vec<_>>(),
+    );
+    for (p, sc) in players.iter_mut().zip(scored) {
+        let rounds = p.stats.rounds as f64;
+        for (id, s) in sc {
+            p.metrics
+                .insert(id.to_string(), crate::scores::comp(&s, rounds));
+        }
+    }
     let replay_refs = chunks
         .iter()
         .map(|c| ReplayChunkRef {

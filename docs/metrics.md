@@ -2,7 +2,7 @@
 
 Fichier généré par `tests/registry.rs` depuis `crates/ps-analytics/src/registry.rs` : ne pas modifier à la main (`UPDATE_DOCS=1 cargo test --release --test registry`).
 
-Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **113** expérimentales, **22** en attente de données, **34** prévues (non calculées).
+Catalogue v1, analyse v4. **299** métriques déclarées : **82** testées, **164** expérimentales, **22** en attente de données, **31** prévues (non calculées).
 
 ## Lire ce registre
 
@@ -50,15 +50,25 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `general.team_kills` | Team kills | direct | tested | count | sum | `Σ team kills` | — | — |
 | `general.team_damage_per_round` | Dégâts alliés par round | direct | tested | per_round | ratio | `Σ team damage / Σ rounds` | rounds (50) | — |
 | `general.suicides` | Suicides | direct | tested | count | sum | `Σ suicides` | — | — |
+| `general.alive_share` | Temps en vie | direct | experimental | proportion | ratio | `Σ time alive / Σ live round time` | rounds (20) | — |
+| `general.first_contact_time` | Premier contact | direct | experimental | seconds | median | `median(first engagement − t_live)` | rounds (10) | — |
 
 ## Ratings
 
 | Id | Nom | Classe | État | Unité | Agrégation | Formule | Échantillon (min) | Paramètres / bloquée par |
 |---|---|---|---|---|---|---|---|---|
 | `rating.s_rating` | S-Rating 0.1 | derived | experimental | score | ratio | `Σ(rating × rounds) / Σ rounds (see docs/s-rating.md)` | rounds (100) | — |
-| `rating.s_aim` | S-Aim | derived | planned | score | — | — | — | human_data |
-| `rating.s_position` | S-Position | contextual | planned | score | — | — | — | navmesh, human_data |
-| `rating.s_impact` | S-Impact | probabilistic | planned | score | — | — | — | round_model |
+| `rating.s_aim` | S-Aim | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_position` | S-Position | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_impact` | S-Impact | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_movement` | S-Movement | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_decision` | S-Decision | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_space` | S-Space | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_team` | S-Team | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_awareness` | S-Awareness | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_utility` | S-Utility | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_economy` | S-Economy | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
+| `rating.s_adapt` | S-Adapt | derived | experimental | score | ratio | `mean of 2x/(x+m) (or 2m/(x+m)) over ≥ 2 components; Σ rounds·S / Σ rounds` | rounds (10) | docs/s-scores.md ; min_components = 2 ; min_sample = 5 |
 | `rating.s_rating_v2` | S-Rating 0.2 | derived | experimental | score | ratio | `Σ wᵢ · 2xᵢ/(xᵢ + refᵢ), shrunk (n·S + 10)/(n + 10)` | rounds (10) | docs/s-rating.md |
 
 ## Visée
@@ -168,6 +178,7 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `movement.path_efficiency` | Efficacité des trajets | contextual | planned | proportion | — | — | — | navmesh |
 | `movement.predictability` | Prévisibilité des déplacements | contextual | planned | proportion | — | — | — | navmesh, human_data |
 | `movement.speed_at_death` | Vitesse à la mort | derived | experimental | speed | median | `median(\|Δpos\| / Δt)` | deaths (20) | — |
+| `movement.jumps_per_round` | Sauts par round | direct | experimental | per_round | ratio | `ground → air transitions / rounds` | rounds (20) | — |
 
 ## Duels
 
@@ -201,6 +212,8 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `opening.success_rate` | Ouvertures gagnées | direct | tested | proportion | ratio | `opening kills / (opening kills + opening deaths)` | openings (20) | — |
 | `opening.kills` | Kills d'ouverture | direct | tested | count | sum | `Σ opening kills` | — | — |
 | `opening.deaths` | Morts d'ouverture | direct | tested | count | sum | `Σ opening deaths` | — | — |
+| `opening.traded_rate` | Morts d'ouverture vengées | direct | experimental | proportion | ratio | `traded opening deaths / opening deaths` | rounds (10) | trade_window = 5 s |
+| `opening.timing` | Moment des ouvertures | direct | experimental | seconds | median | `median(t_first_kill − t_live)` | rounds (10) | — |
 
 ## Trades
 
@@ -212,6 +225,7 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `trading.attempt_rate` | Tentatives d'échange | contextual | experimental | proportion | ratio | `attempts / opportunities` | opportunities (10) | window = 2 s |
 | `trading.reaction_time` | Réaction à l'échange | contextual | experimental | milliseconds | survival_median | `KM median(first shot at killer − death)` | opportunities (10) | window = 2 s |
 | `trading.tradeable_death_rate` | Morts échangeables | contextual | experimental | proportion | ratio | `deaths with a teammate seeing the killer ≤ 2 s / deaths` | deaths (20) | trade_sight = 2 s |
+| `trading.trader_distance` | Distance d'échange | direct | experimental | distance | median | `median(\|trader − traded death\|)` | trades (10) | trade_window = 5 s |
 
 ## Clutchs
 
@@ -236,6 +250,10 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `kills.close_share` | Kills à courte distance | derived | tested | proportion | ratio | `kills < 500 u / Σ kills` | kills (20) | close < 500 u |
 | `kills.mid_share` | Kills à moyenne distance | derived | tested | proportion | ratio | `kills in [500, 1500) u / Σ kills` | kills (20) | close < 500 u ; long ≥ 1500 u |
 | `kills.long_share` | Kills à longue distance | derived | tested | proportion | ratio | `kills ≥ 1500 u / Σ kills` | kills (20) | long ≥ 1500 u |
+| `kills.time_in_round` | Moment des kills | direct | experimental | seconds | median | `median(t_kill − t_live)` | kills (15) | — |
+| `kills.first_bullet_share` | Kills à la première balle | direct | experimental | proportion | ratio | `kills with recoil index 0 / kills with a shot at the kill tick` | kills (15) | — |
+| `kills.one_hit_share` | Kills en un impact | direct | experimental | proportion | ratio | `kills with 1 damage event / kills with damage` | kills (15) | — |
+| `kills.height_advantage_share` | Kills depuis une hauteur | contextual | experimental | proportion | ratio | `kills ≥ 64 u above / kills with both positions` | kills (15) | height_delta = 64 u |
 
 ## Armes
 
@@ -259,6 +277,7 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `positioning.teammate_distance_at_death` | Distance au coéquipier à la mort | derived | experimental | distance | median | `median(min distance)` | deaths (20) | — |
 | `positioning.multi_exposure_time` | Temps exposé à plusieurs | contextual | experimental | proportion | ratio | `seconds seen by ≥ 2 / seconds alive` | seconds alive (60) | — |
 | `positioning.lead_distance` | Avance sur l'équipe | derived | experimental | distance | ratio | `mean(d_self − mean_team d)` | matches (1) | — |
+| `positioning.nearest_teammate_distance` | Distance au coéquipier le plus proche | direct | experimental | distance | median | `median(min \|p − teammate\|), 1 s` | rounds (10) | every = 1 s |
 
 ## Création d'espace
 
@@ -283,6 +302,11 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `utility.smoke_coverage` | Lignes bloquées par smoke | contextual | planned | seconds | — | — | — | visibility_engine, navmesh |
 | `utility.flash_conversion` | Flashs converties | contextual | experimental | proportion | ratio | `flashed enemies killed ≤ 2 s / enemies flashed` | enemies flashed (10) | window = 2 s |
 | `utility.overlap` | Utilitaires redondants | contextual | planned | proportion | — | — | — | visibility_engine |
+| `utility.enemies_per_flash` | Ennemis par flash | direct | experimental | ratio | ratio | `enemies blinded / flashes thrown` | flashes (10) | — |
+| `utility.self_flash_rate` | Auto-flashs | direct | experimental | proportion | ratio | `flashes blinding the thrower / flashes thrown` | flashes (10) | — |
+| `utility.wasted_flash_rate` | Flashs sans effet | direct | experimental | proportion | ratio | `flashes with no enemy blinded / flashes thrown` | flashes (10) | — |
+| `utility.smoke_time_per_round` | Fumée par round | direct | experimental | seconds | ratio | `Σ smoke duration / rounds` | rounds (20) | — |
+| `utility.first_throw_time` | Premier utilitaire | direct | experimental | seconds | median | `median(first throw − t_live)` | rounds (10) | — |
 
 ## Économie
 
@@ -297,6 +321,9 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `economy.adr_by_buy` | ADR par type d'achat | derived | tested | per_round | ratio | `Σ damage in buy type / rounds of buy type` | rounds (50) | — |
 | `economy.purchase_decision_quality` | Qualité des achats | counterfactual | planned | score | — | — | — | round_model, human_data |
 | `economy.upset_rate` | Rounds gagnés en infériorité | direct | experimental | proportion | ratio | `won / rounds with Δequipment ≤ −1000` | disadvantaged rounds (10) | — |
+| `economy.enemy_value_destroyed` | Valeur adverse détruite | direct | experimental | credits | ratio | `Σ victim value / rounds` | rounds (20) | — |
+| `economy.value_at_death` | Valeur perdue à la mort | direct | experimental | credits | median | `median(own value at death)` | deaths (15) | — |
+| `economy.save_rate` | Rounds sauvés | contextual | experimental | proportion | ratio | `rounds lost and survived / rounds lost` | rounds (20) | — |
 
 ## Jeu collectif
 
@@ -311,6 +338,7 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `teamplay.team_flash_consequence_rate` | Flashs alliées coûteuses | contextual | experimental | proportion | ratio | `team flashes followed by death ≤ 2 s / team flashes` | team flashes (5) | — |
 | `teamplay.incident_consequence_rate` | Incidents suivis d'une mort | contextual | experimental | proportion | ratio | `incidents with death ≤ 2 s / incidents` | incidents (5) | — |
 | `teamplay.cover_rate` | Couverture des coéquipiers | contextual | experimental | proportion | ratio | `covered teammate deaths / teammate deaths` | teammate deaths (20) | cover = 1 s |
+| `teamplay.damage_contribution_rate` | Contribution aux kills de l'équipe | direct | experimental | proportion | ratio | `team kills of enemies damaged first / team kills of enemies` | kills (15) | — |
 
 ## Vigilance
 
@@ -345,6 +373,10 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `impact.low_impact_kill_rate` | Kills à faible impact | probabilistic | needs_data | proportion | ratio | `kills with \|Δp\| < 0.05 / kills` | kills (20) | model = win |
 | `impact.rounds_above_expected` | Rounds au-dessus de l'attendu (xR) | probabilistic | needs_data | score | sum | `Σ (won − xR)` | — | model = win |
 | `impact.opening_value` | Valeur des ouvertures | probabilistic | needs_data | score | sum | `Σ Δp(opening kill)` | — | model = win |
+| `impact.round_win_with_kill` | Rounds gagnés avec un kill | contextual | experimental | proportion | ratio | `rounds won with ≥ 1 kill / rounds with ≥ 1 kill` | rounds (20) | — |
+| `impact.multikill_conversion` | Conversion des multi-kills | contextual | experimental | proportion | ratio | `rounds won with ≥ 2 kills / rounds with ≥ 2 kills` | rounds (10) | — |
+| `impact.opening_kill_conversion` | Conversion des ouvertures | contextual | experimental | proportion | ratio | `rounds won after own opening kill / opening kills` | rounds (10) | — |
+| `impact.opening_death_loss_rate` | Défaites après une mort d'ouverture | contextual | experimental | proportion | ratio | `rounds lost after own opening death / opening deaths` | rounds (10) | — |
 
 ## Objectif
 
@@ -357,6 +389,10 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `objective.retake_win_rate` | Reprises réussies | direct | experimental | proportion | ratio | `won / defense rounds with a plant` | defense rounds with a plant (10) | — |
 | `objective.bomb_carry_share` | Port de la bombe | direct | experimental | proportion | ratio | `seconds with the bomb / attack seconds alive` | attack seconds alive (60) | — |
 | `objective.interrupted_rate` | Poses et désamorçages interrompus | direct | experimental | proportion | ratio | `deaths while acting / attempts` | attempts (5) | — |
+| `objective.post_plant_kill_share` | Kills après la pose | direct | experimental | proportion | ratio | `kills after plant / kills` | kills (15) | — |
+| `objective.bomb_drops_per_carry` | Bombe lâchée par port | direct | experimental | ratio | ratio | `drops / rounds carried` | rounds (5) | — |
+| `objective.plant_timing` | Moment des poses | direct | experimental | seconds | median | `median(t_planted − t_live)` | plants (5) | — |
+| `objective.defuse_duration` | Durée des désamorçages | direct | experimental | seconds | median | `median(t_defused − t_defuse_started)` | defuses (3) | — |
 
 ## Analyse des morts
 
@@ -374,13 +410,25 @@ Catalogue v1, analyse v4. **251** métriques déclarées : **82** testées, **11
 | `death.cause_economy` | Facteur : économie | contextual | experimental | proportion | ratio | `deaths with the factor / deaths` | deaths (20) | règles : docs/death-analysis.md |
 | `death.cause_opponent_execution` | Facteur : exécution adverse | contextual | experimental | proportion | ratio | `deaths with the factor / deaths` | deaths (20) | règles : docs/death-analysis.md |
 | `death.undetermined_rate` | Morts indéterminées | contextual | experimental | proportion | ratio | `undetermined / deaths` | deaths (20) | règles : docs/death-analysis.md |
+| `death.while_blind_share` | Morts en étant aveuglé | direct | experimental | proportion | ratio | `deaths while blind / deaths` | deaths (15) | blind_alpha = 0.5 |
+| `death.through_smoke_share` | Morts à travers une fumée | direct | experimental | proportion | ratio | `deaths through smoke / deaths` | deaths (15) | — |
+| `death.wallbanged_share` | Morts à travers un mur | direct | experimental | proportion | ratio | `penetrating killing shots / deaths` | deaths (15) | — |
+| `death.headshot_share` | Morts par tir à la tête | direct | experimental | proportion | ratio | `headshot deaths / deaths` | deaths (15) | — |
+| `death.height_disadvantage_share` | Morts en contrebas | contextual | experimental | proportion | ratio | `deaths with killer ≥ 64 u higher / deaths with both positions` | deaths (15) | height_delta = 64 u |
+| `death.time_in_round` | Moment des morts | direct | experimental | seconds | median | `median(t_death − t_live)` | deaths (15) | — |
+| `death.distance` | Distance des morts | direct | experimental | distance | median | `median(\|killer − victim\|)` | deaths (15) | — |
 
 ## Adaptabilité
 
 | Id | Nom | Classe | État | Unité | Agrégation | Formule | Échantillon (min) | Paramètres / bloquée par |
 |---|---|---|---|---|---|---|---|---|
+| `adapt.after_loss_kast` | KAST après une défaite | contextual | experimental | proportion | ratio | `KAST rounds after a lost round / rounds after a lost round` | rounds (20) | trade_window = 5 s |
+| `adapt.after_win_kast` | KAST après une victoire | contextual | experimental | proportion | ratio | `KAST rounds after a won round / rounds after a won round` | rounds (20) | trade_window = 5 s |
+| `adapt.after_streak_kast` | KAST après une série de défaites | contextual | experimental | proportion | ratio | `KAST rounds after ≥ 2 lost rounds / such rounds` | rounds (20) | streak = 2 rounds ; trade_window = 5 s |
 | `adapt.position_diversity` | Diversité des positions | derived | planned | proportion | — | — | — | navmesh |
 | `adapt.predictability` | Prévisibilité tactique | probabilistic | planned | proportion | — | — | — | navmesh, human_data |
+| `adapt.position_repeat_rate` | Morts au même endroit | contextual | experimental | proportion | ratio | `deaths near an earlier death / deaths` | deaths (15) | repeat_radius = 400 u |
+| `adapt.kill_position_repeat_rate` | Kills depuis le même endroit | contextual | experimental | proportion | ratio | `kills near an earlier kill / kills` | kills (15) | repeat_radius = 400 u |
 
 ## Progression
 

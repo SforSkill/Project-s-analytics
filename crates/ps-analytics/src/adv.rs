@@ -83,6 +83,13 @@ pub fn duel_matrix(duels: &[Duel]) -> Vec<DuelPair> {
     m.into_values().collect()
 }
 
+/// Two deaths (or kills) closer than this on the ground plane are "the same spot".
+pub const REPEAT_RADIUS: f32 = 400.0;
+
+fn dist_xz(a: &Pos, b: &Pos) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
 /// Encodes a censored duration for a survival-median sample.
 pub fn km_sample(t: Timed, rate: f64) -> f32 {
     let ms = (t.ticks as f64 * 1000.0 / rate) as f32;
@@ -154,6 +161,7 @@ pub fn advanced(
     let n = log.players.len();
     let info = InfoIndex::new(log);
     let eng = aim::engagements(log);
+    let extra = crate::extra::extras(log, &eng);
     let shot_err = aim::shot_errors(log);
     let sprays = aim::sprays(log);
     let switches = aim::target_switches(log);
@@ -580,6 +588,35 @@ pub fn advanced(
             .filter(|(p, k)| p.victim == pid && !k.team_kill && k.killer.is_some())
             .collect();
         let ndth = my_deaths.len() as f64;
+        // Predictability: a death or a kill within REPEAT_RADIUS of an earlier
+        // one of the same player on the same side (another round).
+        let repeat = |spots: &[(u16, Side, Pos)]| -> f64 {
+            spots
+                .iter()
+                .enumerate()
+                .filter(|(i, (r, s, p))| {
+                    spots[..*i]
+                        .iter()
+                        .any(|(r0, s0, p0)| r0 != r && s0 == s && dist_xz(p, p0) < REPEAT_RADIUS)
+                })
+                .count() as f64
+        };
+        let death_spots: Vec<(u16, Side, Pos)> = my_deaths
+            .iter()
+            .map(|(_, k)| (k.round, k.victim_side, k.victim_pos))
+            .collect();
+        a.ratio("adapt.position_repeat_rate", repeat(&death_spots), ndth);
+        let kill_spots: Vec<(u16, Side, Pos)> = log
+            .kills
+            .iter()
+            .filter(|k| k.killer == Some(pid) && !k.team_kill)
+            .filter_map(|k| Some((k.round, k.killer_side?, k.killer_pos?)))
+            .collect();
+        a.ratio(
+            "adapt.kill_position_repeat_rate",
+            repeat(&kill_spots),
+            kill_spots.len() as f64,
+        );
         a.ratio(
             "positioning.isolated_death_rate",
             my_deaths.iter().filter(|(p, _)| p.isolated).count() as f64,
@@ -1052,6 +1089,10 @@ pub fn advanced(
         }
     }
     let _ = side_index;
+    for (p, x) in players.iter_mut().zip(extra) {
+        p.comps.extend(x.comps);
+        p.samples.extend(x.samples);
+    }
     AdvancedMatch {
         players,
         duel_matrix: duel_matrix(&duels),

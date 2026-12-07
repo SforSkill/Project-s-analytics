@@ -779,3 +779,143 @@ mod intelligence {
         assert!(quality::stale(&other, &current).is_err());
     }
 }
+
+#[test]
+fn kast_after_a_loss_a_win_and_a_losing_streak() {
+    let mut log = base();
+    // Defense (squad 1) wins rounds 1 and 2, attack wins round 3, then round 4.
+    log.rounds.push(round(1, 0, D, &[0, 1], &[2, 3]));
+    log.rounds.push(round(2, 20000, D, &[0, 1], &[2, 3]));
+    log.rounds.push(round(3, 40000, A, &[0, 1], &[2, 3]));
+    log.rounds.push(round(4, 60000, A, &[0, 1], &[2, 3]));
+    // Player 0 dies without trade in rounds 2 and 4 (no KAST there).
+    log.kills.push(kill(20500, 2, Some(2), 0, D, A));
+    log.kills.push(kill(60500, 4, Some(2), 0, D, A));
+    let s = player_stats(&log);
+    let c = &s[0].counts;
+    // Round 2 after a loss (KAST no), round 3 after 2 losses (KAST yes: survived),
+    // round 4 after a win (KAST no).
+    assert_eq!((c.after_loss_rounds, c.after_loss_kast), (2, 1));
+    assert_eq!((c.after_streak_rounds, c.after_streak_kast), (1, 1));
+    assert_eq!((c.after_win_rounds, c.after_win_kast), (1, 0));
+    // Player 2 (winner of rounds 1-2): after wins in rounds 2 and 3, after a loss in 4.
+    let c = &s[2].counts;
+    assert_eq!((c.after_win_rounds, c.after_loss_rounds), (2, 1));
+}
+
+#[test]
+fn extra_context_metrics() {
+    use ps_analytics::extra::extras;
+    let mut log = base();
+    let live = 100;
+    let s = |x: u32| live + x * RATE;
+    // Round 1, attack (0, 1) wins. Round 2, defense wins, nobody dies.
+    log.rounds.push(round(1, 0, A, &[0, 1], &[2, 3]));
+    log.rounds.push(round(2, 20000, D, &[0, 1], &[2, 3]));
+    // 0 kills 2 at 10 s, headshot, from 100 u higher; 2 carried 3000.
+    let mut k1 = kill(s(10), 1, Some(0), 2, A, D);
+    k1.headshot = true;
+    k1.killer_pos = Some([0.0, 100.0, 0.0]);
+    k1.victim_pos = [0.0, 0.0, 500.0];
+    k1.victim_value = 3000;
+    // 3 kills 0 at 12 s, through a wall, 0 blinded; 0 died at (0, 0, 300).
+    let mut k2 = kill(s(12), 1, Some(3), 0, D, A);
+    k2.penetrated = true;
+    k2.context.victim_blind = true;
+    k2.killer_pos = Some([0.0, 0.0, 0.0]);
+    k2.victim_pos = [0.0, 0.0, 300.0];
+    // 1 trades 0 at 13 s from (100, 0, 300): 100 u from where 0 died.
+    let mut k3 = kill(s(13), 1, Some(1), 3, A, D);
+    k3.killer_pos = Some([100.0, 0.0, 300.0]);
+    log.kills.extend([k1, k2, k3]);
+    // The killing bullet of 0 is a first bullet; 0 hit 2 once; 0 hit 3 before 1 killed him.
+    log.shots.push(ShotRec {
+        tick: s(10),
+        round: 1,
+        shooter: 0,
+        weapon: "rifle".into(),
+        origin: [0.0; 3],
+        end: [0.0; 3],
+        speed: 0.0,
+        accurate_speed: true,
+        on_ground: true,
+        recoil_index: 0.0,
+        spread_deg: 0.0,
+        movement: ShotMove::Static,
+        stop_ms: None,
+        hit: None,
+    });
+    for (tick, victim) in [(s(10), 2), (s(11), 3)] {
+        log.damages.push(DamageRec {
+            tick,
+            round: 1,
+            attacker: Some(0),
+            victim,
+            amount: 50,
+            group: Some("chest".into()),
+            team_damage: false,
+        });
+    }
+    // 0 throws a flash that blinds 2 (enemy) and 0.
+    log.grenades.push(GrenadeRec {
+        id: 1,
+        kind: "flash".into(),
+        thrower: Some(0),
+        round: 1,
+        throw_tick: s(2),
+        detonate_tick: Some(s(3)),
+        detonate_pos: None,
+        effect_end_tick: None,
+        radius: None,
+        path: Vec::new(),
+    });
+    for (victim, enemy) in [(2, true), (0, false)] {
+        log.flashes.push(FlashRec {
+            tick: s(3),
+            round: 1,
+            victim,
+            thrower: Some(0),
+            duration: 2.0,
+            enemy: Some(enemy),
+        });
+    }
+    let x = extras(&log, &[]);
+    let ratio = |p: usize, id: &str| {
+        let c = &x[p].comps[id];
+        (c.n, c.d.unwrap())
+    };
+    assert_eq!(ratio(0, "death.while_blind_share"), (1.0, 1.0));
+    assert_eq!(ratio(0, "death.wallbanged_share"), (1.0, 1.0));
+    assert_eq!(ratio(0, "death.headshot_share"), (0.0, 1.0));
+    assert_eq!(ratio(2, "death.headshot_share"), (1.0, 1.0));
+    assert_eq!(ratio(0, "kills.height_advantage_share"), (1.0, 1.0));
+    assert_eq!(ratio(2, "death.height_disadvantage_share"), (1.0, 1.0));
+    assert_eq!(x[0].samples["kills.time_in_round"], vec![10.0]);
+    assert_eq!(x[0].samples["death.time_in_round"], vec![12.0]);
+    assert_eq!(ratio(0, "kills.first_bullet_share"), (1.0, 1.0));
+    assert_eq!(ratio(0, "kills.one_hit_share"), (1.0, 1.0));
+    // 3000 destroyed over 2 rounds.
+    assert_eq!(ratio(0, "economy.enemy_value_destroyed"), (3000.0, 2.0));
+    // Round 2 lost, 0 alive at the end: a save.
+    assert_eq!(ratio(0, "economy.save_rate"), (1.0, 1.0));
+    // Round 1 opened by 0's kill and won.
+    assert_eq!(ratio(0, "impact.opening_kill_conversion"), (1.0, 1.0));
+    assert_eq!(ratio(0, "impact.round_win_with_kill"), (1.0, 1.0));
+    assert_eq!(x[0].samples["opening.timing"], vec![10.0]);
+    // 2 died first, the round was lost, 3 avenged him (killed 0 within 5 s).
+    assert_eq!(ratio(2, "impact.opening_death_loss_rate"), (1.0, 1.0));
+    assert_eq!(ratio(2, "opening.traded_rate"), (1.0, 1.0));
+    assert_eq!(x[1].samples["trading.trader_distance"], vec![100.0]);
+    // Alive 12 s of round 1 and the whole 115 s of round 2.
+    let (a, l) = ratio(0, "general.alive_share");
+    assert_eq!(
+        (a, l),
+        ((12 + 115) as f64 * RATE as f64, 230.0 * RATE as f64)
+    );
+    // Flash: 1 enemy, self-flash, not wasted.
+    assert_eq!(ratio(0, "utility.enemies_per_flash"), (1.0, 1.0));
+    assert_eq!(ratio(0, "utility.self_flash_rate"), (1.0, 1.0));
+    assert_eq!(ratio(0, "utility.wasted_flash_rate"), (0.0, 1.0));
+    // 1 killed 3, whom 0 had hit before.
+    assert_eq!(ratio(0, "teamplay.damage_contribution_rate"), (1.0, 1.0));
+}

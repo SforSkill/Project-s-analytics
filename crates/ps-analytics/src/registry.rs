@@ -298,7 +298,7 @@ impl Comp {
             ..Default::default()
         }
     }
-    fn ratio(n: f64, d: f64) -> Comp {
+    pub(crate) fn ratio(n: f64, d: f64) -> Comp {
         Comp {
             n,
             d: Some(d),
@@ -344,6 +344,9 @@ pub enum Source {
     Samples(SampleFn),
     /// Read from [`crate::adv::PlayerAdvanced`] under the metric id.
     Adv,
+    /// Sub-score set by the match-level pass of [`crate::scores`] (it needs
+    /// every player's components).
+    Score,
 }
 
 #[derive(Clone, Serialize)]
@@ -750,6 +753,33 @@ fn build() -> Vec<Metric> {
             .sample("rounds", 50)
             .params(&["trade_window = 5 s"])
             .tests(&["formulas::kast_adr_kd_and_opening"]),
+        Metric::new("adapt.after_loss_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une défaite", "KAST after a loss")
+            .desc("KAST dans les rounds qui suivent un round perdu par l'équipe : capacité à rebondir.", "KAST in rounds right after a round the team lost: ability to bounce back.")
+            .formula("KAST rounds after a lost round / rounds after a lost round")
+            .ratio(|c| r(c.stats.counts.after_loss_kast, c.stats.counts.after_loss_rounds))
+            .sample("rounds", 20)
+            .params(&["trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
+        Metric::new("adapt.after_win_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une victoire", "KAST after a win")
+            .desc("KAST dans les rounds qui suivent un round gagné : référence pour lire le KAST après une défaite.", "KAST in rounds right after a round won: the reference for KAST after a loss.")
+            .formula("KAST rounds after a won round / rounds after a won round")
+            .ratio(|c| r(c.stats.counts.after_win_kast, c.stats.counts.after_win_rounds))
+            .sample("rounds", 20)
+            .params(&["trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
+        Metric::new("adapt.after_streak_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une série de défaites", "KAST after a losing streak")
+            .desc("KAST dans les rounds qui suivent au moins deux rounds perdus d'affilée.", "KAST in rounds after at least two rounds lost in a row.")
+            .formula("KAST rounds after ≥ 2 lost rounds / such rounds")
+            .ratio(|c| r(c.stats.counts.after_streak_kast, c.stats.counts.after_streak_rounds))
+            .sample("rounds", 20)
+            .params(&["streak = 2 rounds", "trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
         Metric::new("general.survival", C::General, "consistency", Direct, Proportion, HigherIsBetter)
             .name("Survie", "Survival")
             .desc("Rounds terminés en vie.", "Rounds ended alive.")
@@ -2132,6 +2162,7 @@ pub fn components(c: &Ctx) -> (BTreeMap<String, Comp>, BTreeMap<String, Vec<f32>
             Source::Samples(f) => {
                 samples.insert(m.id.to_string(), f(&c.detail.samples).clone());
             }
+            Source::Score => {}
             Source::Adv => {
                 if let Some(a) = c.adv {
                     if let Some(x) = a.comps.get(m.id) {
@@ -2289,6 +2320,7 @@ fn engine(m: &Metric) -> &'static str {
     match m.source {
         Source::None => "—",
         Source::Comp(_) | Source::Samples(_) => "stats.rs / detail.rs",
+        Source::Score => "scores.rs",
         Source::Adv => match m.category {
             Category::Aim | Category::Crosshair | Category::Recoil => "aim.rs",
             Category::Duels => "duel.rs",
