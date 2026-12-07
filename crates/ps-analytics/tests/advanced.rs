@@ -192,6 +192,36 @@ fn wpa_is_conserved_round_by_round() {
         let c: f64 = e.credits.iter().map(|x| x.1).sum();
         assert!((c - e.delta).abs() < 1e-9);
     }
+    // Space value: split among the players concerned, never more than the
+    // kills' changes of their team; economic value is a marginal: it needs
+    // the equipment feature and vanishes with the limited model.
+    let space: f64 = w.players.iter().map(|p| p.space_value.abs()).sum();
+    let kills: f64 = w
+        .events
+        .iter()
+        .filter(|e| e.kind == winprob::EventKind::Kill)
+        .map(|e| e.delta.abs())
+        .sum();
+    assert!(space <= kills + 1e-9);
+    assert!(w.players.iter().any(|p| p.economic_value != 0.0));
+    let lrows = winprob::win_rows(log, TIMERS, "m", 0, true);
+    let lfeat: Vec<&str> = [0, 1, 2, 6, 7, 8]
+        .iter()
+        .map(|i| WIN_FEATURES[*i])
+        .collect();
+    let lm = Logistic::fit(&lfeat, &lrows, 1.0).expect("limited model");
+    let limited = winprob::wpa(log, TIMERS, &lm, true);
+    assert!(limited.players.iter().all(|p| p.economic_value == 0.0));
+    // Contribution above expected is centred on the lobby: Σ over players of
+    // (net/rounds − mean) = 0.
+    let per: Vec<f64> = w
+        .players
+        .iter()
+        .filter(|p| p.rounds > 0)
+        .map(|p| p.net() / p.rounds as f64)
+        .collect();
+    let mean = per.iter().sum::<f64>() / per.len() as f64;
+    assert!(per.iter().map(|x| x - mean).sum::<f64>().abs() < 1e-9);
 }
 
 #[test]

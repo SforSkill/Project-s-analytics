@@ -94,6 +94,22 @@ impl Metric {
         self.parameters.push(id);
         self
     }
+    /// Tested by the scenario of new pressure / spacing / overlap metrics.
+    fn pso(mut self) -> Self {
+        self.tests = vec![
+            "formulas::pressure_spacing_overlap_and_counter_strafe",
+            "advanced::components_match_the_engines",
+        ];
+        self
+    }
+    fn also(mut self, t: &'static str) -> Self {
+        self.tests.push(t);
+        self
+    }
+    fn ver(mut self, v: u32) -> Self {
+        self.version = v;
+        self
+    }
     fn p(mut self, p: &[&'static str]) -> Self {
         self.parameters.extend_from_slice(p);
         self
@@ -450,6 +466,42 @@ pub(super) fn defs() -> Vec<Metric> {
           ("Clutchs au-dessus de l'attendu", "Clutches above expected"),
           ("Clutchs gagnés moins xC.", "Clutches won minus xC."),
           "Σ won − Σ xC").model("model = win"),
+        x("duels.execution_quality", K::Duels, "xd", Probabilistic, Score, HigherIsBetter, Rat,
+          ("Exécution des duels", "Duel execution quality"),
+          ("Duels gagnés au-dessus de l'attendu, par duel décidé : (victoires − Σ xD) / duels décidés. Le choix des duels est mesuré à part (selection_quality).", "Duel wins above expected per decided duel: (wins − Σ xD) / decided duels. The choice of duels is measured apart (selection_quality)."),
+          "(wins − Σ xD) / decided").sample("decided duels", 10).model("model = duel"),
+        x("duels.lost_advantage_rate", K::Duels, "xd", Probabilistic, Proportion, LowerIsBetter, Rat,
+          ("Avantages perdus", "Lost advantage rate"),
+          ("Part des duels favorables (xD ≥ 0,6) perdus.", "Share of favourable duels (xD ≥ 0.6) lost."),
+          "lost with xD ≥ 0.6 / duels with xD ≥ 0.6").sample("favourable duels", 10).model("model = duel").p(&["favorable = 0.6"]),
+        x("impact.space_value", K::Impact, "wpa", Probabilistic, Score, HigherIsBetter, Sum,
+          ("Valeur de l'espace créé", "Space value"),
+          ("Variation des kills de coéquipiers sur des adversaires qui avaient touché le joueur dans les 3 s précédentes, sans que le joueur les ait touchés (il a attiré leur attention). Partagée entre les joueurs concernés, comptée à part de la somme conservée.", "Change of teammates' kills on enemies who had damaged the player in the previous 3 s, when the player did not damage them (the player drew their attention). Split among those players, counted apart from the conserved sum."),
+          "Σ Δp(teammate kill | victim damaged the player in 3 s) / players concerned").model("model = win").also("advanced::wpa_is_conserved_round_by_round").p(&["space_window = 3 s"]),
+        x("impact.economic_value", K::Impact, "wpa", Probabilistic, Score, HigherIsBetter, Sum,
+          ("Valeur économique", "Economic value"),
+          ("Valeur marginale de l'équipement du joueur quand le round devient live : probabilité de victoire de son camp moins celle sans la valeur de son équipement. Méthode marginale, pas une part additive ; nulle avec le modèle à information limitée.", "Marginal value of the player's equipment when the round goes live: their side's win probability minus that without their equipment value. Marginal method, not an additive share; zero with the limited-information model."),
+          "Σ rounds [p(side) − p(side | equipment − player's)]").model("model = win").also("advanced::wpa_is_conserved_round_by_round"),
+        x("impact.team_enablement", K::Impact, "wpa", Probabilistic, Score, HigherIsBetter, Sum,
+          ("Valeur pour l'équipe", "Team enablement"),
+          ("Somme des valeurs créées pour les coéquipiers : dégâts partagés sur leurs kills, flashs décisives et espace créé.", "Sum of the value created for teammates: shared damage on their kills, flash assists and space created."),
+          "assist_value + utility_value + space_value").model("model = win"),
+        x("impact.contribution_above_expected", K::Impact, "wpa", Probabilistic, Score, HigherIsBetter, Rat,
+          ("Contribution au-dessus du lobby", "Contribution above expected"),
+          ("WPA net par round moins la moyenne du lobby du match (joueurs du même match).", "Net WPA per round minus the match lobby mean (players of the same match)."),
+          "(Σ net − rounds · lobby mean net per round) / rounds").sample("rounds", 10).model("model = win").also("advanced::wpa_is_conserved_round_by_round"),
+        e(x("clutch.pressure_aim_delta", K::Clutch, "pressure", Contextual, Score, HigherIsBetter, Rat,
+          ("Visée sous pression", "Pressure aim delta"),
+          ("Précision du joueur seul contre au moins un adversaire, moins sa propre précision dans le reste du match, par tir sous pression. Se compare à lui-même, pas aux autres.", "The player's accuracy alone against at least one enemy minus their own accuracy in the rest of the match, per pressure shot. Compared to themselves, not to others."),
+          "Σ (hit − own accuracy outside) / pressure shots").sample("pressure shots", 30)).pso(),
+        e(x("clutch.pressure_movement_delta", K::Clutch, "pressure", Contextual, Score, HigherIsBetter, Rat,
+          ("Mouvement sous pression", "Pressure movement delta"),
+          ("Part des tirs à la vitesse précise sous pression, moins la même part hors pression.", "Share of shots at accurate speed under pressure minus the same share outside pressure."),
+          "Σ (accurate − own share outside) / pressure shots").sample("pressure shots", 30)).pso(),
+        e(x("clutch.pressure_decision_delta", K::Clutch, "pressure", Contextual, Score, LowerIsBetter, Rat,
+          ("Décisions sous pression", "Pressure decision delta"),
+          ("Part des morts en ligne de vue d'au moins deux adversaires sous pression, moins la même part hors pression : un indicateur indirect d'exposition, pas un jugement de la décision.", "Share of deaths in line of sight of at least two enemies under pressure minus the same share outside: an indirect exposure indicator, not a judgment of the decision."),
+          "Σ (multi-exposed − own share outside) / pressure deaths").sample("pressure deaths", 5)).pso(),
         // ── Positioning and space ─────────────────────────────────────
         x("positioning.isolated_death_rate", K::Positioning, "deaths", Contextual, Proportion, LowerIsBetter, Rat,
           ("Morts isolées", "Isolated deaths"),
@@ -507,8 +559,16 @@ pub(super) fn defs() -> Vec<Metric> {
         // ── Teamplay (TIS) ────────────────────────────────────────────
         x("teamplay.interference_score", K::Teamplay, "interference", Contextual, PerRound, LowerIsBetter, Rat,
           ("Interférences avec l'équipe (TIS)", "Teammate interference score (TIS)"),
-          ("Somme par round de la gravité des incidents (ligne de tir, blocage, angle redondant, flash alliée), doublée en cas de conséquence observable. Décrit des frictions, n'accuse de rien.", "Per-round sum of incident severity (line of fire, body block, redundant angle, team flash), doubled with an observable consequence. Describes friction, accuses no one."),
-          "Σ severity · (1 + consequence) / rounds").sample("rounds", 30).p(&["block = 40 u, 0.4 s", "redundant = 300 u, 10°, 2 s"]),
+          ("Somme par round de la gravité des incidents (ligne de tir, blocage, angle redondant, flash alliée, mauvais espacement, exposition prématurée), doublée en cas de conséquence observable. Décrit des frictions, n'accuse de rien. Version 2 : ajout des deux derniers types.", "Per-round sum of incident severity (line of fire, body block, redundant angle, team flash, bad spacing, premature exposure), doubled with an observable consequence. Describes friction, accuses no one. Version 2: the last two kinds added."),
+          "Σ severity · (1 + consequence) / rounds").sample("rounds", 30).p(&["block = 40 u, 0.4 s", "redundant = 300 u, 10°, 2 s", "stack = 300 u, 2 s", "premature = 1.5 s, 1200 u"]).ver(2),
+        x("teamplay.bad_spacing_rate", K::Teamplay, "interference", Contextual, PerRound, LowerIsBetter, Rat,
+          ("Mauvais espacement", "Bad spacing"),
+          ("Morts du joueur suivies dans les 2 s de celle d'un coéquipier à moins de 300 u, tué par le même adversaire, par round.", "Player deaths followed within 2 s by that of a teammate closer than 300 u, killed by the same enemy, per round."),
+          "stacked double deaths (first victim) / rounds").sample("rounds", 30).p(&["stack = 300 u, 2 s"]).pso(),
+        x("teamplay.premature_exposure_rate", K::Teamplay, "interference", Contextual, PerRound, LowerIsBetter, Rat,
+          ("Expositions prématurées", "Premature exposure"),
+          ("Morts du joueur pendant qu'une flash d'un coéquipier était en l'air et a éclaté dans les 1,5 s suivantes à moins de 1200 u : exposé avant le soutien, par round.", "Player deaths while a teammate's flash was in the air and burst within the next 1.5 s closer than 1200 u: exposed before the support, per round."),
+          "deaths before a nearby teammate flash burst / rounds").sample("rounds", 30).p(&["premature = 1.5 s, 1200 u"]).pso(),
         x("teamplay.line_of_fire_rate", K::Teamplay, "interference", Direct, PerRound, LowerIsBetter, Rat,
           ("Tirs dans un coéquipier", "Line-of-fire incidents"),
           ("Balles du joueur qui touchent un coéquipier, par round.", "Player bullets hitting a teammate, per round."),
@@ -773,6 +833,14 @@ pub(super) fn defs() -> Vec<Metric> {
           ("Contribution aux kills de l'équipe", "Contribution to team kills"),
           ("Part des adversaires tués par un coéquipier que le joueur avait touchés avant dans le round.", "Share of enemies killed by a teammate that the player had damaged earlier in the round."),
           "team kills of enemies damaged first / team kills of enemies").sample("kills", 15)),
+        e(x("movement.counter_strafe_timing", K::Movement, "shooting", Derived, Milliseconds, LowerIsBetter, Med,
+          ("Timing du contre-strafe", "Counter-strafe timing"),
+          ("Médiane du temps entre le retour à la vitesse précise et le tir, sur les tirs après un contre-strafe (résolution : le tick). Un tir trop tôt est classé « en mouvement ».", "Median time from reaching accurate speed to the shot, on shots after a counter-strafe (tick resolution). A shot too early is classed « moving »."),
+          "median(stop_ms | counter-strafe)").sample("counter-strafed shots", 20).p(&["stop_window = 0.3 s"])).pso(),
+        e(x("utility.overlap", K::Utility, "waste", Contextual, Proportion, LowerIsBetter, Rat,
+          ("Fumées redondantes", "Smoke overlap"),
+          ("Part des fumées du joueur qui éclatent dans le rayon d'une fumée encore active d'un coéquipier (approximation géométrique, sans calcul de visibilité).", "Share of the player's smokes that burst within the radius of a teammate's still-active smoke (geometric approximation, no visibility computation)."),
+          "smokes inside an active teammate smoke / smokes").sample("smokes", 10)).pso(),
         // ── Adaptability / predictability ─────────────────────────────
         x("adapt.position_repeat_rate", K::Adaptability, "predictability", Contextual, Proportion, LowerIsBetter, Rat,
           ("Morts au même endroit", "Deaths at the same spot"),

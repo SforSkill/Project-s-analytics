@@ -123,7 +123,7 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `recoil.overcompensation_rate` | spray bullets | aim.rs | derived / experimental | `bullets with −Δpitch > 1.25 · recoil / bullets` ; overcompensation = 125 % | advanced::components_match_the_engines |
 | `recoil.spray_transfer_time` | spray transfers | aim.rs | derived / experimental | `median(t(hit B) − t(hit A))` | advanced::components_match_the_engines |
 | `recoil.unnecessary_bullets` | kills | aim.rs | derived / experimental | `misses after the kill / kills in sprays` | advanced::components_match_the_engines |
-| `movement.counter_strafe_timing` | — | — | derived / planned | prévue, bloquée par aim_trajectory | — |
+| `movement.counter_strafe_timing` | counter-strafed shots | tactics.rs / adv.rs | derived / experimental | `median(stop_ms \| counter-strafe)` ; stop_window = 0.3 s | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
 | `movement.peek_exposure` | — | — | derived / planned | prévue, bloquée par visibility_engine | — |
 | `movement.path_efficiency` | — | — | contextual / planned | prévue, bloquée par navmesh | — |
 | `movement.predictability` | — | — | contextual / planned | prévue, bloquée par navmesh, human_data | — |
@@ -144,7 +144,7 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `positioning.tradeability` | — | — | contextual / planned | prévue, bloquée par navmesh, visibility_engine | — |
 | `positioning.crossfire_quality` | deaths | tactics.rs / adv.rs | contextual / experimental | `deaths with cover ≤ 1 s / deaths` ; cover = 1 s | advanced::components_match_the_engines |
 | `positioning.overextension` | — | — | contextual / planned | prévue, bloquée par navmesh, information_state | — |
-| `teamplay.interference_score` | rounds | tactics.rs / adv.rs | contextual / experimental | `Σ severity · (1 + consequence) / rounds` ; block = 40 u, 0.4 s ; redundant = 300 u, 10°, 2 s | advanced::components_match_the_engines |
+| `teamplay.interference_score` | rounds | tactics.rs / adv.rs | contextual / experimental | `Σ severity · (1 + consequence) / rounds` ; block = 40 u, 0.4 s ; redundant = 300 u, 10°, 2 s ; stack = 300 u, 2 s ; premature = 1.5 s, 1200 u | advanced::components_match_the_engines |
 | `teamplay.synergy` | — | — | probabilistic / planned | prévue, bloquée par human_data | — |
 | `teamplay.ping_accuracy` | — | — | contextual / planned | prévue, bloquée par comms_events | — |
 | `space.created` | — | — | contextual / planned | prévue, bloquée par navmesh, information_state | — |
@@ -152,7 +152,7 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `space.territory_progression` | — | — | contextual / planned | prévue, bloquée par navmesh | — |
 | `utility.smoke_coverage` | — | — | contextual / planned | prévue, bloquée par visibility_engine, navmesh | — |
 | `utility.flash_conversion` | enemies flashed | tactics.rs / adv.rs | contextual / experimental | `flashed enemies killed ≤ 2 s / enemies flashed` ; window = 2 s | advanced::components_match_the_engines |
-| `utility.overlap` | — | — | contextual / planned | prévue, bloquée par visibility_engine | — |
+| `utility.overlap` | smokes | tactics.rs / adv.rs | contextual / experimental | `smokes inside an active teammate smoke / smokes` | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
 | `economy.purchase_decision_quality` | — | — | counterfactual / planned | prévue, bloquée par round_model, human_data | — |
 | `economy.upset_rate` | disadvantaged rounds | tactics.rs / adv.rs | direct / experimental | `won / rounds with Δequipment ≤ −1000` | advanced::components_match_the_engines |
 | `impact.wpa` | — | winprob.rs | probabilistic / needs_data | `Σ kill_value_shared + assist + objective + death_cost` ; model = win | advanced::components_match_the_engines |
@@ -229,12 +229,23 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `impact.low_impact_kill_rate` | kills | winprob.rs | probabilistic / needs_data | `kills with \|Δp\| < 0.05 / kills` ; model = win | advanced::components_match_the_engines |
 | `impact.rounds_above_expected` | — | winprob.rs | probabilistic / needs_data | `Σ (won − xR)` ; model = win | advanced::components_match_the_engines |
 | `impact.opening_value` | — | winprob.rs | probabilistic / needs_data | `Σ Δp(opening kill)` ; model = win | advanced::components_match_the_engines |
+| `duels.execution_quality` | decided duels | duel.rs | probabilistic / needs_data | `(wins − Σ xD) / decided` ; model = duel | advanced::components_match_the_engines |
+| `duels.lost_advantage_rate` | favourable duels | duel.rs | probabilistic / needs_data | `lost with xD ≥ 0.6 / duels with xD ≥ 0.6` ; model = duel ; favorable = 0.6 | advanced::components_match_the_engines |
+| `impact.space_value` | — | winprob.rs | probabilistic / needs_data | `Σ Δp(teammate kill \| victim damaged the player in 3 s) / players concerned` ; model = win ; space_window = 3 s | advanced::components_match_the_engines, advanced::wpa_is_conserved_round_by_round |
+| `impact.economic_value` | — | winprob.rs | probabilistic / needs_data | `Σ rounds [p(side) − p(side \| equipment − player's)]` ; model = win | advanced::components_match_the_engines, advanced::wpa_is_conserved_round_by_round |
+| `impact.team_enablement` | — | winprob.rs | probabilistic / needs_data | `assist_value + utility_value + space_value` ; model = win | advanced::components_match_the_engines |
+| `impact.contribution_above_expected` | rounds | winprob.rs | probabilistic / needs_data | `(Σ net − rounds · lobby mean net per round) / rounds` ; model = win | advanced::components_match_the_engines, advanced::wpa_is_conserved_round_by_round |
+| `clutch.pressure_aim_delta` | pressure shots | winprob.rs | contextual / experimental | `Σ (hit − own accuracy outside) / pressure shots` | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
+| `clutch.pressure_movement_delta` | pressure shots | winprob.rs | contextual / experimental | `Σ (accurate − own share outside) / pressure shots` | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
+| `clutch.pressure_decision_delta` | pressure deaths | winprob.rs | contextual / experimental | `Σ (multi-exposed − own share outside) / pressure deaths` | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
 | `positioning.isolated_death_rate` | deaths | tactics.rs / adv.rs | contextual / experimental | `deaths isolated / deaths` ; support_range = 800 u | advanced::components_match_the_engines |
 | `positioning.multi_exposure_death_rate` | deaths | tactics.rs / adv.rs | contextual / experimental | `deaths seen by ≥ 2 / deaths` | advanced::components_match_the_engines |
 | `positioning.teammate_distance_at_death` | deaths | tactics.rs / adv.rs | derived / experimental | `median(min distance)` | advanced::components_match_the_engines |
 | `positioning.multi_exposure_time` | seconds alive | tactics.rs / adv.rs | contextual / experimental | `seconds seen by ≥ 2 / seconds alive` | advanced::components_match_the_engines |
 | `positioning.lead_distance` | matches | tactics.rs / adv.rs | derived / experimental | `mean(d_self − mean_team d)` | advanced::components_match_the_engines |
 | `space.attention_time` | rounds | tactics.rs / adv.rs | contextual / experimental | `seconds seen by ≥ 2 / rounds` | advanced::components_match_the_engines |
+| `teamplay.bad_spacing_rate` | rounds | tactics.rs / adv.rs | contextual / experimental | `stacked double deaths (first victim) / rounds` ; stack = 300 u, 2 s | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
+| `teamplay.premature_exposure_rate` | rounds | tactics.rs / adv.rs | contextual / experimental | `deaths before a nearby teammate flash burst / rounds` ; premature = 1.5 s, 1200 u | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
 | `teamplay.line_of_fire_rate` | rounds | tactics.rs / adv.rs | direct / experimental | `teammate hits / rounds` | advanced::components_match_the_engines |
 | `teamplay.body_block_time` | rounds | tactics.rs / adv.rs | contextual / experimental | `Σ block seconds / rounds` ; block = 40 u, 0.4 s | advanced::components_match_the_engines |
 | `teamplay.redundant_angle_time` | rounds | tactics.rs / adv.rs | contextual / experimental | `Σ redundant seconds / rounds` ; redundant = 300 u, 10°, 2 s | advanced::components_match_the_engines |

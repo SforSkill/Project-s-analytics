@@ -430,7 +430,22 @@ pub enum IncidentKind {
     RedundantAngle,
     /// A flash of the player blinded a teammate.
     TeamFlash,
+    /// Two teammates close together killed by the same enemy within
+    /// [`STACK_S`]: spacing that let one enemy take both.
+    BadSpacing,
+    /// The player died while a teammate's flash was in the air, before it
+    /// burst ([`PREMATURE_S`]): exposed before the support arrived.
+    PrematureExposure,
 }
+
+/// Two deaths to the same enemy within this delay, victims closer than
+/// [`STACK_DISTANCE`], are a spacing incident.
+pub const STACK_S: f64 = 2.0;
+pub const STACK_DISTANCE: f32 = 300.0;
+/// A teammate flash bursting within this delay after a death, closer than
+/// [`PREMATURE_DISTANCE`] to it, makes the death premature.
+pub const PREMATURE_S: f64 = 1.5;
+pub const PREMATURE_DISTANCE: f32 = 1200.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Incident {
@@ -485,6 +500,72 @@ pub fn interference(log: &MatchLog) -> Vec<Incident> {
             severity: (fl.duration / 3.0).clamp(0.1, 1.0),
             consequence: died_soon(fl.victim, fl.tick),
         });
+    }
+    // Spacing: one enemy kills two close teammates in quick succession.
+    let enemy_kills: Vec<&KillRec> = log
+        .kills
+        .iter()
+        .filter(|k| !k.team_kill && k.killer.is_some())
+        .collect();
+    for (i, a) in enemy_kills.iter().enumerate() {
+        for b in &enemy_kills[i + 1..] {
+            if b.round == a.round
+                && b.killer == a.killer
+                && b.victim_side == a.victim_side
+                && b.victim != a.victim
+                && b.tick >= a.tick
+                && (b.tick - a.tick) as f64 <= STACK_S * rate
+                && dist(a.victim_pos, b.victim_pos) < STACK_DISTANCE
+            {
+                out.push(Incident {
+                    kind: IncidentKind::BadSpacing,
+                    player: a.victim,
+                    teammate: b.victim,
+                    round: a.round,
+                    tick: a.tick,
+                    seconds: (b.tick - a.tick) as f64 / rate,
+                    severity: 0.5,
+                    consequence: true,
+                });
+            }
+        }
+    }
+    // Premature exposure: death just before a teammate's flash burst nearby.
+    for k in &enemy_kills {
+        for g in log.grenades.iter().filter(|g| {
+            g.kind == "flash"
+                && g.round == k.round
+                && g.thrower.is_some_and(|t| t != k.victim)
+                && g.throw_tick <= k.tick
+        }) {
+            let (Some(t), Some(pos), Some(thrower)) = (g.detonate_tick, g.detonate_pos, g.thrower)
+            else {
+                continue;
+            };
+            let mate = log
+                .rounds
+                .iter()
+                .find(|r| r.number == k.round)
+                .and_then(|r| r.roster.iter().find(|p| p.pid == thrower))
+                .is_some_and(|p| p.side == k.victim_side);
+            if mate
+                && t > k.tick
+                && (t - k.tick) as f64 <= PREMATURE_S * rate
+                && dist(pos, k.victim_pos) < PREMATURE_DISTANCE
+            {
+                out.push(Incident {
+                    kind: IncidentKind::PrematureExposure,
+                    player: k.victim,
+                    teammate: thrower,
+                    round: k.round,
+                    tick: k.tick,
+                    seconds: (t - k.tick) as f64 / rate,
+                    severity: 0.5,
+                    consequence: true,
+                });
+                break;
+            }
+        }
     }
     // Track-based incidents: runs of consecutive samples.
     let every = log.track.every.max(1) as f64;

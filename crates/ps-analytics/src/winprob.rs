@@ -152,6 +152,17 @@ pub struct PlayerWpa {
     /// Changes of the kills of victims blinded by this player's flashes
     /// (counted apart: not part of the conserved sum).
     pub utility_value: f64,
+    /// Changes of teammates' kills on enemies who had damaged this player in
+    /// the [`SPACE_S`] before (the player drew their attention), when this
+    /// player did not damage the victim (not part of the conserved sum).
+    #[serde(default)]
+    pub space_value: f64,
+    /// Marginal value of the player's equipment when the round went live:
+    /// p(side wins) − p(side wins without this player's equipment value),
+    /// summed over rounds. A marginal, not an additive share. Zero with the
+    /// limited-information model (it does not see equipment).
+    #[serde(default)]
+    pub economic_value: f64,
     pub high_leverage: f64,
     pub kills: u32,
     pub low_impact_kills: u32,
@@ -166,6 +177,10 @@ impl PlayerWpa {
         self.kill_value_shared + self.assist_value + self.objective_value + self.death_cost
     }
 }
+
+/// Window before a kill in which an enemy's damage on a player counts as
+/// attention drawn by that player (space value).
+pub const SPACE_S: f64 = 3.0;
 
 /// A change of at least this probability is high leverage.
 pub const HIGH_LEVERAGE: f64 = 0.15;
@@ -238,6 +253,12 @@ pub fn wpa(log: &MatchLog, timers: Timers, model: &Logistic, limited: bool) -> W
             let pl = &mut players[rp.pid as usize];
             pl.rounds += 1;
             pl.rounds_above_expected += if won { 1.0 } else { 0.0 } - px;
+            if !limited {
+                let mut without = round_state(log, r, live, timers);
+                without.equipment[i] -= rp.equipment_value as f64;
+                let p0 = p_attack(model, &without, limited);
+                pl.economic_value += if i == 0 { p_live - p0 } else { p0 - p_live };
+            }
         }
         // Events of the round, by tick.
         let mut ticks: Vec<u32> = log
@@ -349,6 +370,29 @@ pub fn wpa(log: &MatchLog, timers: Timers, model: &Logistic, limited: bool) -> W
                     v.death_cost -= delta;
                     if let Some(f) = k.context.flash_assist {
                         players[f as usize].utility_value += delta;
+                    }
+                    // Space: teammates of the killer whom the victim had
+                    // damaged in the window, and who did not damage it.
+                    let window = (SPACE_S * log.tick_rate as f64) as u32;
+                    let mut drew: Vec<Pid> = log
+                        .damages
+                        .iter()
+                        .filter(|d| {
+                            d.round == r.number
+                                && d.attacker == Some(k.victim)
+                                && !d.team_damage
+                                && d.tick + window >= t
+                                && d.tick <= t
+                                && Some(d.victim) != k.killer
+                                && side_of(d.victim) == killer_side
+                                && !dmg.iter().any(|x| x.0 == d.victim)
+                        })
+                        .map(|d| d.victim)
+                        .collect();
+                    drew.sort_unstable();
+                    drew.dedup();
+                    for p in &drew {
+                        players[*p as usize].space_value += delta / drew.len() as f64;
                     }
                     for (p, c) in credits
                         .iter()

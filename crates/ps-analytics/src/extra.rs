@@ -70,6 +70,42 @@ pub fn extras(log: &MatchLog, eng: &[Engagement]) -> Vec<Extra> {
         .map(|b| (b.round, b.tick))
         .collect();
 
+    // Pressure windows: a player alone on its side against at least one
+    // enemy, from the kill that left it alone to its death or the round end
+    // (one window per side and round, as `stats::clutches`).
+    let mut pressure: Vec<(Pid, u16, u32, u32)> = Vec::new();
+    for r in &rounds {
+        let mut alive: [Vec<Pid>; 2] = [Vec::new(), Vec::new()];
+        for rp in &r.roster {
+            match rp.side {
+                Side::Attack => alive[0].push(rp.pid),
+                Side::Defense => alive[1].push(rp.pid),
+                Side::Spectator => {}
+            }
+        }
+        let mut rk: Vec<&&KillRec> = kills.iter().filter(|k| k.round == r.number).collect();
+        rk.sort_by_key(|k| k.tick);
+        let mut seen = [false; 2];
+        for k in &rk {
+            for a in &mut alive {
+                a.retain(|p| *p != k.victim);
+            }
+            for i in 0..2 {
+                if !seen[i] && alive[i].len() == 1 && !alive[1 - i].is_empty() {
+                    seen[i] = true;
+                    let p = alive[i][0];
+                    let end = rk
+                        .iter()
+                        .find(|d| d.victim == p && d.tick >= k.tick)
+                        .map(|d| d.tick)
+                        .or(r.end_tick)
+                        .unwrap_or(k.tick);
+                    pressure.push((p, r.number, k.tick, end));
+                }
+            }
+        }
+    }
+
     let mut out = vec![Extra::default(); n];
     for pid in 0..n as Pid {
         let x = &mut out[pid as usize];
@@ -454,6 +490,114 @@ pub fn extras(log: &MatchLog, eng: &[Engagement]) -> Vec<Extra> {
         x.samples(
             "utility.first_throw_time",
             first_throw.values().map(|t| secs(*t)).collect(),
+        );
+
+        // ── Pressure: the player's own play alone vs. the rest of the match ──
+        let under = |round: u16, tick: u32| {
+            pressure
+                .iter()
+                .any(|&(p, r, a, b)| p == pid && r == round && tick >= a && tick <= b)
+        };
+        let shots: Vec<&ShotRec> = log
+            .shots
+            .iter()
+            .filter(|s| {
+                s.shooter == pid && by_number.get(&s.round).is_some_and(|r| in_live(r, s.tick))
+            })
+            .collect();
+        // Σ (x under pressure − own rate outside) over the pressure events:
+        // a ratio of sums that aggregates across matches.
+        let delta = |ev: &[(bool, bool)]| -> (f64, f64) {
+            let (mut pn, mut pd, mut on, mut od) = (0.0, 0.0, 0.0, 0.0);
+            for &(p, hit) in ev {
+                let v = if hit { 1.0 } else { 0.0 };
+                if p {
+                    pn += v;
+                    pd += 1.0;
+                } else {
+                    on += v;
+                    od += 1.0;
+                }
+            }
+            if od == 0.0 || pd == 0.0 {
+                (0.0, 0.0)
+            } else {
+                (pn - pd * on / od, pd)
+            }
+        };
+        let (n1, d1) = delta(
+            &shots
+                .iter()
+                .map(|s| (under(s.round, s.tick), s.hit.is_some()))
+                .collect::<Vec<_>>(),
+        );
+        x.ratio("clutch.pressure_aim_delta", n1, d1);
+        let (n2, d2) = delta(
+            &shots
+                .iter()
+                .map(|s| (under(s.round, s.tick), s.on_ground && s.accurate_speed))
+                .collect::<Vec<_>>(),
+        );
+        x.ratio("clutch.pressure_movement_delta", n2, d2);
+        // Decision: deaths in line of sight of at least two enemies.
+        let multi = |k: &KillRec| {
+            let mut seen: Vec<Pid> = log
+                .exposures
+                .iter()
+                .filter(|e| {
+                    e.enemy == pid && e.round == k.round && e.start <= k.tick && e.end >= k.tick
+                })
+                .map(|e| e.observer)
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            seen.len() >= 2
+        };
+        let (n3, d3_) = delta(
+            &my_deaths
+                .iter()
+                .map(|k| (under(k.round, k.tick), multi(k)))
+                .collect::<Vec<_>>(),
+        );
+        x.ratio("clutch.pressure_decision_delta", n3, d3_);
+
+        // ── Counter-strafe timing: stop → shot on counter-strafed shots ──
+        x.samples(
+            "movement.counter_strafe_timing",
+            shots
+                .iter()
+                .filter(|s| s.movement == ShotMove::CounterStrafe)
+                .filter_map(|s| s.stop_ms)
+                .collect(),
+        );
+
+        // ── Smoke overlap with a teammate's active smoke ──────────────
+        let smokes: Vec<&GrenadeRec> = log
+            .grenades
+            .iter()
+            .filter(|g| g.kind == "smoke" && by_number.contains_key(&g.round))
+            .collect();
+        let mine: Vec<&&GrenadeRec> = smokes.iter().filter(|g| g.thrower == Some(pid)).collect();
+        x.ratio(
+            "utility.overlap",
+            mine.iter()
+                .filter(|g| {
+                    let (Some(t), Some(p)) = (g.detonate_tick, g.detonate_pos) else {
+                        return false;
+                    };
+                    smokes.iter().any(|o| {
+                        o.thrower != Some(pid)
+                            && o.thrower.and_then(squad) == squad(pid)
+                            && o.round == g.round
+                            && o.detonate_tick.is_some_and(|a| a <= t)
+                            && o.effect_end_tick.is_some_and(|b| b >= t)
+                            && o.detonate_pos.is_some_and(|q| {
+                                d3(&p, &q) < g.radius.unwrap_or(0.0).max(o.radius.unwrap_or(0.0))
+                            })
+                    })
+                })
+                .count() as f64,
+            mine.iter().filter(|g| g.detonate_tick.is_some()).count() as f64,
         );
 
         // ── Teamplay: damage on enemies a teammate then killed ─────────

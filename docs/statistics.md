@@ -334,3 +334,22 @@ Calculées sur les rounds joués en direct, kills sur un adversaire seulement. T
 ### Sous-scores S-* (`scores.rs`)
 
 Voir [s-scores.md](s-scores.md).
+
+## Analyse v4 : pression, espace, valeur économique, frictions
+
+Toutes ces métriques sont expérimentales ou en attente de données (`needs_data`, avec un modèle). Leurs seuils sont documentés dans les paramètres du registre ; aucun n'est calibré sur des matchs humains.
+
+- **Fenêtre de pression** (`extra.rs`) : elle commence au kill qui laisse le joueur seul dans son camp face à au moins un adversaire, et finit à sa mort ou à la fin du round. Il y a une fenêtre par camp et par round, comme pour `stats::clutches`.
+- **`clutch.pressure_aim_delta`** = Σ (touché − précision du joueur hors pression, dans le même match) / tirs sous pression. Il s'agit d'un ratio de sommes, agrégeable d'un match à l'autre : le joueur est comparé à lui-même.
+- **`clutch.pressure_movement_delta`** : même construction, avec les tirs au sol à la vitesse précise.
+- **`clutch.pressure_decision_delta`** : même construction, avec les morts en ligne de vue d'au moins deux adversaires (expositions de la simulation). C'est un indicateur indirect d'exposition, pas un jugement de la décision.
+- **`movement.counter_strafe_timing`** : médiane du temps entre le retour à la vitesse précise et le tir, sur les tirs classés « contre-strafe » (`collect.rs`, fenêtre de 0,3 s, résolution : le tick).
+- **`utility.overlap`** : part des fumées qui éclatent dans le rayon d'une fumée encore active d'un coéquipier. C'est une approximation géométrique, sans calcul de visibilité.
+- **`teamplay.bad_spacing_rate`** : deux coéquipiers à moins de 300 u l'un de l'autre, tués par le même adversaire en moins de 2 s. L'incident est attribué à la première victime.
+- **`teamplay.premature_exposure_rate`** : mort pendant qu'une flash d'un coéquipier était en l'air, si elle éclate dans les 1,5 s suivantes à moins de 1200 u. Ces deux nouveaux types entrent dans le TIS (`teamplay.interference_score`, version 2). Ils n'entrent pas dans `teamplay.incident_consequence_rate`, parce qu'ils sont définis par une mort.
+- **`duels.execution_quality`** = (victoires − Σ xD) / duels décidés.
+- **`duels.lost_advantage_rate`** = duels perdus avec xD ≥ 0,6 / duels avec xD ≥ 0,6.
+- **`impact.space_value`** : variation des kills de coéquipiers sur des adversaires qui avaient touché le joueur dans les 3 s précédentes, quand le joueur ne les avait pas touchés. Elle est partagée entre les joueurs concernés et ne fait pas partie de la somme conservée.
+- **`impact.economic_value`** = Σ rounds [p(camp) − p(camp | équipement − celui du joueur)] au passage en live. C'est une méthode marginale, pas une part additive. Elle vaut 0 avec le modèle à information limitée, qui ne voit pas l'équipement.
+- **`impact.team_enablement`** = assist_value + utility_value + space_value.
+- **`impact.contribution_above_expected`** = (WPA net − rounds · moyenne du lobby du WPA net par round) / rounds. Sa somme sur le lobby est nulle (test `advanced::wpa_is_conserved_round_by_round`).

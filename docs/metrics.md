@@ -2,7 +2,7 @@
 
 Fichier généré par `tests/registry.rs` depuis `crates/ps-analytics/src/registry.rs` : ne pas modifier à la main (`UPDATE_DOCS=1 cargo test --release --test registry`).
 
-Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **166** expérimentales, **22** en attente de données, **31** prévues (non calculées).
+Catalogue v1, analyse v4. **312** métriques déclarées : **82** testées, **173** expérimentales, **28** en attente de données, **29** prévues (non calculées).
 
 ## Lire ce registre
 
@@ -173,7 +173,7 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 | `movement.air_share` | Temps en l'air | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | still_speed = 10 u/s |
 | `movement.blind_share` | Temps aveuglé | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | blind_alpha = 0.5 |
 | `movement.white_share` | Temps écran blanc | derived | tested | proportion | ratio | `seconds in state / seconds alive` | seconds alive (60) | white_alpha = 0.95 |
-| `movement.counter_strafe_timing` | Timing du contre-strafe | derived | planned | milliseconds | — | — | — | aim_trajectory |
+| `movement.counter_strafe_timing` | Timing du contre-strafe | derived | experimental | milliseconds | median | `median(stop_ms \| counter-strafe)` | counter-strafed shots (20) | stop_window = 0.3 s |
 | `movement.peek_exposure` | Exposition au peek | derived | planned | milliseconds | — | — | — | visibility_engine |
 | `movement.path_efficiency` | Efficacité des trajets | contextual | planned | proportion | — | — | — | navmesh |
 | `movement.predictability` | Prévisibilité des déplacements | contextual | planned | proportion | — | — | — | navmesh, human_data |
@@ -205,6 +205,8 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 | `duels.first_damage_conversion` | Conversion du premier dégât | contextual | experimental | proportion | ratio | `duels won after own first damage / decided duels with own first damage` | duels (15) | duel_window = 3 s ; peek_speed = 135 u/s |
 | `duels.decision_time` | Durée des duels | direct | experimental | milliseconds | median | `median(t_decided − t_start)` | duels (15) | duel_window = 3 s ; peek_speed = 135 u/s |
 | `duels.difficulty` | Difficulté des duels | probabilistic | needs_data | proportion | ratio | `Σ (1 − xD) / decided` | decided duels (10) | model = duel |
+| `duels.execution_quality` | Exécution des duels | probabilistic | needs_data | score | ratio | `(wins − Σ xD) / decided` | decided duels (10) | model = duel |
+| `duels.lost_advantage_rate` | Avantages perdus | probabilistic | needs_data | proportion | ratio | `lost with xD ≥ 0.6 / duels with xD ≥ 0.6` | favourable duels (10) | model = duel ; favorable = 0.6 |
 
 ## Ouvertures
 
@@ -237,6 +239,9 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 | `clutch.win_rate` | Clutchs gagnés | direct | tested | proportion | ratio | `Σ clutches won / Σ clutch episodes` | clutches (20) | — |
 | `clutch.expected_winrate` | Clutchs attendus (xC) | probabilistic | needs_data | proportion | ratio | `Σ xC / clutches` | clutches (5) | model = win |
 | `clutch.above_expected` | Clutchs au-dessus de l'attendu | probabilistic | needs_data | count | sum | `Σ won − Σ xC` | — | model = win |
+| `clutch.pressure_aim_delta` | Visée sous pression | contextual | experimental | score | ratio | `Σ (hit − own accuracy outside) / pressure shots` | pressure shots (30) | — |
+| `clutch.pressure_movement_delta` | Mouvement sous pression | contextual | experimental | score | ratio | `Σ (accurate − own share outside) / pressure shots` | pressure shots (30) | — |
+| `clutch.pressure_decision_delta` | Décisions sous pression | contextual | experimental | score | ratio | `Σ (multi-exposed − own share outside) / pressure deaths` | pressure deaths (5) | — |
 
 ## Contexte des kills
 
@@ -303,7 +308,7 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 | `utility.unused_value_per_death` | Utilitaires perdus à la mort | derived | tested | credits | ratio | `Σ grenade value at death / Σ deaths` | deaths (30) | — |
 | `utility.smoke_coverage` | Lignes bloquées par smoke | contextual | planned | seconds | — | — | — | visibility_engine, navmesh |
 | `utility.flash_conversion` | Flashs converties | contextual | experimental | proportion | ratio | `flashed enemies killed ≤ 2 s / enemies flashed` | enemies flashed (10) | window = 2 s |
-| `utility.overlap` | Utilitaires redondants | contextual | planned | proportion | — | — | — | visibility_engine |
+| `utility.overlap` | Fumées redondantes | contextual | experimental | proportion | ratio | `smokes inside an active teammate smoke / smokes` | smokes (10) | — |
 | `utility.enemies_per_flash` | Ennemis par flash | direct | experimental | ratio | ratio | `enemies blinded / flashes thrown` | flashes (10) | — |
 | `utility.self_flash_rate` | Auto-flashs | direct | experimental | proportion | ratio | `flashes blinding the thrower / flashes thrown` | flashes (10) | — |
 | `utility.wasted_flash_rate` | Flashs sans effet | direct | experimental | proportion | ratio | `flashes with no enemy blinded / flashes thrown` | flashes (10) | — |
@@ -331,9 +336,11 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 
 | Id | Nom | Classe | État | Unité | Agrégation | Formule | Échantillon (min) | Paramètres / bloquée par |
 |---|---|---|---|---|---|---|---|---|
-| `teamplay.interference_score` | Interférences avec l'équipe (TIS) | contextual | experimental | per_round | ratio | `Σ severity · (1 + consequence) / rounds` | rounds (30) | block = 40 u, 0.4 s ; redundant = 300 u, 10°, 2 s |
+| `teamplay.interference_score` | Interférences avec l'équipe (TIS) | contextual | experimental | per_round | ratio | `Σ severity · (1 + consequence) / rounds` | rounds (30) | block = 40 u, 0.4 s ; redundant = 300 u, 10°, 2 s ; stack = 300 u, 2 s ; premature = 1.5 s, 1200 u |
 | `teamplay.synergy` | Synergie | probabilistic | planned | score | — | — | — | human_data |
 | `teamplay.ping_accuracy` | Précision des pings | contextual | planned | proportion | — | — | — | comms_events |
+| `teamplay.bad_spacing_rate` | Mauvais espacement | contextual | experimental | per_round | ratio | `stacked double deaths (first victim) / rounds` | rounds (30) | stack = 300 u, 2 s |
+| `teamplay.premature_exposure_rate` | Expositions prématurées | contextual | experimental | per_round | ratio | `deaths before a nearby teammate flash burst / rounds` | rounds (30) | premature = 1.5 s, 1200 u |
 | `teamplay.line_of_fire_rate` | Tirs dans un coéquipier | direct | experimental | per_round | ratio | `teammate hits / rounds` | rounds (30) | — |
 | `teamplay.body_block_time` | Blocages | contextual | experimental | seconds | ratio | `Σ block seconds / rounds` | rounds (30) | block = 40 u, 0.4 s |
 | `teamplay.redundant_angle_time` | Angles redondants | contextual | experimental | seconds | ratio | `Σ redundant seconds / rounds` | rounds (30) | redundant = 300 u, 10°, 2 s |
@@ -375,6 +382,10 @@ Catalogue v1, analyse v4. **301** métriques déclarées : **82** testées, **16
 | `impact.low_impact_kill_rate` | Kills à faible impact | probabilistic | needs_data | proportion | ratio | `kills with \|Δp\| < 0.05 / kills` | kills (20) | model = win |
 | `impact.rounds_above_expected` | Rounds au-dessus de l'attendu (xR) | probabilistic | needs_data | score | sum | `Σ (won − xR)` | — | model = win |
 | `impact.opening_value` | Valeur des ouvertures | probabilistic | needs_data | score | sum | `Σ Δp(opening kill)` | — | model = win |
+| `impact.space_value` | Valeur de l'espace créé | probabilistic | needs_data | score | sum | `Σ Δp(teammate kill \| victim damaged the player in 3 s) / players concerned` | — | model = win ; space_window = 3 s |
+| `impact.economic_value` | Valeur économique | probabilistic | needs_data | score | sum | `Σ rounds [p(side) − p(side \| equipment − player's)]` | — | model = win |
+| `impact.team_enablement` | Valeur pour l'équipe | probabilistic | needs_data | score | sum | `assist_value + utility_value + space_value` | — | model = win |
+| `impact.contribution_above_expected` | Contribution au-dessus du lobby | probabilistic | needs_data | score | ratio | `(Σ net − rounds · lobby mean net per round) / rounds` | rounds (10) | model = win |
 | `impact.round_win_with_kill` | Rounds gagnés avec un kill | contextual | experimental | proportion | ratio | `rounds won with ≥ 1 kill / rounds with ≥ 1 kill` | rounds (20) | — |
 | `impact.multikill_conversion` | Conversion des multi-kills | contextual | experimental | proportion | ratio | `rounds won with ≥ 2 kills / rounds with ≥ 2 kills` | rounds (10) | — |
 | `impact.opening_kill_conversion` | Conversion des ouvertures | contextual | experimental | proportion | ratio | `rounds won after own opening kill / opening kills` | rounds (10) | — |

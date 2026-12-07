@@ -919,3 +919,117 @@ fn extra_context_metrics() {
     // 1 killed 3, whom 0 had hit before.
     assert_eq!(ratio(0, "teamplay.damage_contribution_rate"), (1.0, 1.0));
 }
+
+#[test]
+fn pressure_spacing_overlap_and_counter_strafe() {
+    use ps_analytics::extra::extras;
+    use ps_analytics::tactics::{IncidentKind, interference};
+    let mut log = base();
+    // Round 1 (live at 100): 2 kills 1 at 5 s, 0 is then alone against 2 and
+    // 3 (pressure from 5 s) until 3 kills 0 at 20 s.
+    let s = |x: u32| 100 + x * RATE;
+    log.rounds.push(round(1, 0, D, &[0, 1], &[2, 3]));
+    log.kills.push(kill(s(5), 1, Some(2), 1, D, A));
+    log.kills.push(kill(s(20), 1, Some(3), 0, D, A));
+    let shot = |t: u32, hit: bool, mv: ShotMove, stop: Option<f32>| ShotRec {
+        tick: t,
+        round: 1,
+        shooter: 0,
+        weapon: "rifle".into(),
+        origin: [0.0; 3],
+        end: [0.0; 3],
+        speed: 0.0,
+        accurate_speed: mv != ShotMove::Moving,
+        on_ground: true,
+        recoil_index: 0.0,
+        spread_deg: 0.0,
+        movement: mv,
+        stop_ms: stop,
+        hit: hit.then(|| ShotHitRec {
+            victim: 2,
+            group: "chest".into(),
+            distance: 500.0,
+            damage: 20,
+            killed: false,
+            teammate: false,
+        }),
+    };
+    // Outside pressure: two hits at accurate speed. Under pressure: one hit
+    // after a 40 ms counter-strafe, one miss while moving.
+    log.shots.extend([
+        shot(s(1), true, ShotMove::Static, None),
+        shot(s(2), true, ShotMove::Static, None),
+        shot(s(8), true, ShotMove::CounterStrafe, Some(40.0)),
+        shot(s(9), false, ShotMove::Moving, None),
+    ]);
+    // Round 2 (live at 20100): 3 kills 0 at 1 s then 1 at 2 s, 100 u apart:
+    // bad spacing. A flash of 1 bursts 0.5 s after 0's death, 500 u away:
+    // premature exposure of 0.
+    let t = |x: u32| 20100 + x * RATE;
+    log.rounds.push(round(2, 20000, D, &[0, 1], &[2, 3]));
+    let mut a = kill(t(1), 2, Some(3), 0, D, A);
+    a.victim_pos = [0.0, 0.0, 0.0];
+    let mut b = kill(t(2), 2, Some(3), 1, D, A);
+    b.victim_pos = [100.0, 0.0, 0.0];
+    log.kills.extend([a, b]);
+    let nade = |id: u16, kind: &str, by: Pid, burst: u32, end: Option<u32>, pos: Pos| GrenadeRec {
+        id,
+        kind: kind.into(),
+        thrower: Some(by),
+        round: 2,
+        throw_tick: t(0),
+        detonate_tick: Some(burst),
+        detonate_pos: Some(pos),
+        effect_end_tick: end,
+        radius: Some(144.0),
+        path: Vec::new(),
+    };
+    log.grenades.extend([
+        nade(1, "flash", 1, t(1) + RATE / 2, None, [0.0, 0.0, 500.0]),
+        // 1's smoke first, then 0's smoke inside it: 0 overlaps, 1 does not.
+        nade(
+            2,
+            "smoke",
+            1,
+            t(0) + 10,
+            Some(t(0) + 18 * RATE),
+            [0.0, 0.0, 0.0],
+        ),
+        nade(
+            3,
+            "smoke",
+            0,
+            t(0) + 20,
+            Some(t(0) + 18 * RATE),
+            [50.0, 0.0, 0.0],
+        ),
+    ]);
+    let x = extras(&log, &[]);
+    let ratio = |p: usize, id: &str| {
+        let c = &x[p].comps[id];
+        (c.n, c.d.unwrap())
+    };
+    // Σ (hit − 1.0) over 2 pressure shots = 1 − 2.
+    assert_eq!(ratio(0, "clutch.pressure_aim_delta"), (-1.0, 2.0));
+    assert_eq!(ratio(0, "clutch.pressure_movement_delta"), (-1.0, 2.0));
+    // Deaths of 0: one under pressure (round 1), one outside (round 2), none
+    // in sight of two enemies: Σ (0 − 0) over 1 pressure death.
+    assert_eq!(ratio(0, "clutch.pressure_decision_delta"), (0.0, 1.0));
+    assert_eq!(x[0].samples["movement.counter_strafe_timing"], vec![40.0]);
+    assert_eq!(ratio(0, "utility.overlap"), (1.0, 1.0));
+    assert_eq!(ratio(1, "utility.overlap"), (0.0, 1.0));
+    let inc = interference(&log);
+    let has = |k: IncidentKind, p: Pid, m: Pid| {
+        inc.iter()
+            .any(|i| i.kind == k && i.player == p && i.teammate == m)
+    };
+    assert!(has(IncidentKind::BadSpacing, 0, 1));
+    assert!(has(IncidentKind::PrematureExposure, 0, 1));
+    // Round 1: 1 and 0 died 15 s apart: no spacing incident.
+    assert_eq!(
+        inc.iter()
+            .filter(|i| i.kind == IncidentKind::BadSpacing)
+            .count(),
+        1
+    );
+}

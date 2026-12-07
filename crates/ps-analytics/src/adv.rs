@@ -571,6 +571,12 @@ pub fn advanced(
                 s.decided as f64 - s.expected_wins,
                 s.decided as f64,
             );
+            a.ratio("duels.execution_quality", s.dae(), s.decided as f64);
+            a.ratio(
+                "duels.lost_advantage_rate",
+                s.lost_advantage as f64,
+                s.favorable as f64,
+            );
             let _ = m;
         }
 
@@ -594,6 +600,25 @@ pub fn advanced(
                 s.kills as f64,
             );
             a.sum("impact.rounds_above_expected", s.rounds_above_expected);
+            a.sum("impact.space_value", s.space_value);
+            a.sum("impact.economic_value", s.economic_value);
+            a.sum(
+                "impact.team_enablement",
+                s.assist_value + s.utility_value + s.space_value,
+            );
+            // Lobby mean of the net impact per round (the players of this match).
+            let per_round: Vec<f64> = w
+                .players
+                .iter()
+                .filter(|p| p.rounds > 0)
+                .map(|p| p.net() / p.rounds as f64)
+                .collect();
+            let lobby = per_round.iter().sum::<f64>() / per_round.len().max(1) as f64;
+            a.ratio(
+                "impact.contribution_above_expected",
+                s.net() - lobby * s.rounds as f64,
+                s.rounds as f64,
+            );
             let opening: f64 = w
                 .events
                 .iter()
@@ -901,16 +926,37 @@ pub fn advanced(
             kind(IncidentKind::RedundantAngle).map(|i| i.seconds).sum(),
             nr,
         );
+        a.ratio(
+            "teamplay.bad_spacing_rate",
+            kind(IncidentKind::BadSpacing).count() as f64,
+            nr,
+        );
+        a.ratio(
+            "teamplay.premature_exposure_rate",
+            kind(IncidentKind::PrematureExposure).count() as f64,
+            nr,
+        );
         let tf: Vec<&&Incident> = kind(IncidentKind::TeamFlash).collect();
         a.ratio(
             "teamplay.team_flash_consequence_rate",
             tf.iter().filter(|i| i.consequence).count() as f64,
             tf.len() as f64,
         );
+        // Spacing and premature exposure are defined by a death: they would
+        // bias the consequence rate, which keeps the four friction kinds.
+        let friction: Vec<&&Incident> = inc
+            .iter()
+            .filter(|i| {
+                !matches!(
+                    i.kind,
+                    IncidentKind::BadSpacing | IncidentKind::PrematureExposure
+                )
+            })
+            .collect();
         a.ratio(
             "teamplay.incident_consequence_rate",
-            inc.iter().filter(|i| i.consequence).count() as f64,
-            inc.len() as f64,
+            friction.iter().filter(|i| i.consequence).count() as f64,
+            friction.len() as f64,
         );
         // Cover given: teammate deaths where the player had the killer in
         // sight in the second before.
