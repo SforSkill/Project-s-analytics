@@ -39,4 +39,32 @@ Reste (bloqué hors code) :
 - Core (rangs, saisons) ;
 - 200 matchs humains pour valider un modèle.
 
-Le feature store n'est pas fait : le calcul mutualisé reste la re-simulation unique par match (`collect.rs`), et il n'existe pas encore de requêtes inter-matchs assez lourdes pour justifier un stockage dédié.
+Le feature store a d'abord été écarté. Il est fait dans la passe suivante.
+
+## 7 décembre 2026, revérification du prompt point par point
+
+J'ai relu le prompt d'origine section par section et confronté chaque point au code. Voici ce qui manquait et qui est maintenant fait :
+- **§4 Feature store** : `features.rs`. Chaque match écrit `features.json` à l'ingestion. `models fit|drift --features DIR` relit ces fichiers sans re-simuler les replays.
+- **§8 xD** : `duels.execution_quality` et `duels.lost_advantage_rate` (le compteur existait mais n'était pas exposé).
+- **§9 Pression** : `clutch.pressure_aim_delta`, `clutch.pressure_movement_delta` et `clutch.pressure_decision_delta`.
+- **§10 WPA** : `impact.space_value`, `impact.economic_value` (méthode marginale), `impact.team_enablement` et `impact.contribution_above_expected`.
+- **§11 TIS** : ajout du mauvais espacement et de l'exposition prématurée (TIS version 2).
+- **§6** : `movement.counter_strafe_timing` et `utility.overlap` étaient marqués « prévus » alors que les données existaient.
+- **§15** : scores de test des modèles par cohorte (carte).
+- **§18** :
+  - tests métamorphiques (ordre des documents, doublement des données, isolation des pools) ;
+  - coût par famille (`ps-analyze costs`, `docs/costs.md`). La mesure a divisé par 57 le coût du TIS.
+- **§16** (site) : comparaison historique (10 derniers matchs contre les 10 précédents) et comparaison lancée depuis le profil public.
+- **Tendances** : `record-bots` date désormais ses replays.
+
+Registre : 312 métriques, dont 283 calculées.
+
+Toujours bloqué hors code :
+- **Comparaison entre amis** : il n'existe pas de système d'amis ; une liste d'amis Steam demanderait une clé d'API et un consentement.
+- **Comparaison par rang, saisons, classements par rang** : il faut le Core.
+- **Zones, stratégies, positions nommées, espace précis** : il faut un navmesh.
+- **Événements sonores reçus, réponse aux sons** : il faut l'orientation à chaque tick hors expositions.
+- **Taille angulaire, erreur à la hitbox la plus proche** : il faut un moteur de visibilité qui donne la surface des hitboxes.
+- **Télémétrie, ping, pertes** : il faut la télémétrie client.
+- **Decision Regret** : il faut un contrefactuel joueur et des données humaines.
+- **Validation des modèles** : il faut 200 matchs humains.
