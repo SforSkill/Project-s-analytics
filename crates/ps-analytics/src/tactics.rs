@@ -647,8 +647,9 @@ pub struct Heatmap {
     pub cell: f32,
     /// `[cell_x, cell_z, samples alive]`, sorted.
     pub presence: Vec<[i32; 3]>,
-    pub kills: Vec<[i32; 2]>,
-    pub deaths: Vec<[i32; 2]>,
+    /// `[cell_x, cell_z, count]`, sorted.
+    pub kills: Vec<[i32; 3]>,
+    pub deaths: Vec<[i32; 3]>,
 }
 
 fn cell(p: Pos) -> [i32; 2] {
@@ -687,11 +688,20 @@ pub fn heatmaps(log: &MatchLog) -> Vec<Heatmap> {
     for (h, p) in out.iter_mut().zip(pres) {
         h.presence = p.into_iter().map(|(c, n)| [c[0], c[1], n]).collect();
     }
+    let n = log.players.len();
+    let mut kills: Vec<std::collections::BTreeMap<[i32; 2], i32>> = vec![Default::default(); n];
+    let mut deaths: Vec<std::collections::BTreeMap<[i32; 2], i32>> = vec![Default::default(); n];
     for k in &log.kills {
-        if let (Some(killer), Some(kp)) = (k.killer, k.killer_pos) {
-            out[killer as usize].kills.push(cell(kp));
+        if let (Some(killer), Some(kp)) = (k.killer.filter(|_| !k.team_kill), k.killer_pos) {
+            *kills[killer as usize].entry(cell(kp)).or_insert(0) += 1;
         }
-        out[k.victim as usize].deaths.push(cell(k.victim_pos));
+        *deaths[k.victim as usize]
+            .entry(cell(k.victim_pos))
+            .or_insert(0) += 1;
+    }
+    for ((h, k), d) in out.iter_mut().zip(kills).zip(deaths) {
+        h.kills = k.into_iter().map(|(c, n)| [c[0], c[1], n]).collect();
+        h.deaths = d.into_iter().map(|(c, n)| [c[0], c[1], n]).collect();
     }
     out
 }

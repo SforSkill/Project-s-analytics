@@ -331,6 +331,20 @@ impl DataSets {
         DataSets { sets }
     }
 
+    /// Weapon prices of the newest data set (meta statistics).
+    pub fn prices(&self) -> BTreeMap<String, u32> {
+        self.sets
+            .last()
+            .map(|(_, _, g)| {
+                g.catalog
+                    .weapons
+                    .iter()
+                    .map(|w| (w.id.clone(), w.price))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn get(&self, fingerprint: u64) -> Option<Arc<GameData>> {
         self.sets
             .iter()
@@ -456,6 +470,7 @@ pub fn run(cfg: &Config, max: usize) -> Result<BTreeMap<&'static str, usize>, St
     } else {
         DataSets::load(&cfg.data_dirs)
     };
+    let processed = todo.len();
     for (sha, test) in todo {
         let t = Instant::now();
         let (outcome, fp) = process(cfg, &data, &sha, test, now);
@@ -496,9 +511,43 @@ pub fn run(cfg: &Config, max: usize) -> Result<BTreeMap<&'static str, usize>, St
         // Saved after every job: a crash loses at most the job in progress.
         state.save(&cfg.state)?;
     }
+    if processed > 0 {
+        let prices = data.prices();
+        match write_meta(&cfg.matches, &prices, now_unix()) {
+            Ok(n) => eprintln!("ingest: meta.json ({n} documents)"),
+            Err(e) => eprintln!("ingest: meta.json non écrit : {e}"),
+        }
+    }
     let mut c = state.counts();
     c.insert("added", added);
     Ok(c)
+}
+
+/// Rebuilds `<matches>/meta.json` from every `match.json` (written to a
+/// temporary file, then renamed). Returns the number of documents read.
+pub fn write_meta(
+    matches: &Path,
+    prices: &BTreeMap<String, u32>,
+    now: u64,
+) -> Result<usize, String> {
+    let mut docs = Vec::new();
+    let rd = std::fs::read_dir(matches).map_err(|e| format!("{}: {e}", matches.display()))?;
+    for e in rd.flatten() {
+        let f = e.path().join("match.json");
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        match serde_json::from_str::<ps_analytics::MatchDocument>(&text) {
+            Ok(d) => docs.push(d),
+            Err(err) => eprintln!("meta: ignoré {} ({err})", f.display()),
+        }
+    }
+    let m = ps_analytics::meta::meta(&docs, prices, now);
+    let tmp = matches.join("meta.json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&m).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, matches.join("meta.json")).map_err(|e| e.to_string())?;
+    Ok(docs.len())
 }
 
 /// Queues again the analysed jobs older than this analysis version (or all).

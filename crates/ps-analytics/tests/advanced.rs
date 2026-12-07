@@ -232,5 +232,11 @@ fn duel_winners_killed_the_other_and_shot_errors_decompose() {
         .count();
     let full = advanced(log, TIMERS, None, &p);
     assert_eq!(full.deaths.len(), n);
+    let pairs: u32 = full
+        .duel_matrix
+        .iter()
+        .map(|p| p.a_wins + p.b_wins + p.undecided)
+        .sum();
+    assert_eq!(pairs as usize, full.duels.len());
     assert!(full.deaths.iter().all(|x| !x.factors.is_empty()));
 }

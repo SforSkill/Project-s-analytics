@@ -46,6 +46,8 @@ pub struct PlayerAdvanced {
 pub struct AdvancedMatch {
     pub players: Vec<PlayerAdvanced>,
     pub duels: Vec<Duel>,
+    /// Duel matrix: one line per pair that met, `a < b`.
+    pub duel_matrix: Vec<DuelPair>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wpa: Option<Wpa>,
     pub clutches: Vec<ClutchX>,
@@ -53,6 +55,32 @@ pub struct AdvancedMatch {
     pub incidents: Vec<Incident>,
     pub heatmaps: Vec<Heatmap>,
     pub models: Vec<ModelRef>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DuelPair {
+    pub a: Pid,
+    pub b: Pid,
+    pub a_wins: u32,
+    pub b_wins: u32,
+    pub undecided: u32,
+}
+
+pub fn duel_matrix(duels: &[Duel]) -> Vec<DuelPair> {
+    let mut m: BTreeMap<(Pid, Pid), DuelPair> = BTreeMap::new();
+    for d in duels {
+        let e = m.entry((d.a, d.b)).or_insert(DuelPair {
+            a: d.a,
+            b: d.b,
+            ..Default::default()
+        });
+        match d.winner {
+            Some(w) if w == d.a => e.a_wins += 1,
+            Some(_) => e.b_wins += 1,
+            None => e.undecided += 1,
+        }
+    }
+    m.into_values().collect()
 }
 
 /// Encodes a censored duration for a survival-median sample.
@@ -1026,6 +1054,7 @@ pub fn advanced(
     let _ = side_index;
     AdvancedMatch {
         players,
+        duel_matrix: duel_matrix(&duels),
         duels,
         wpa,
         clutches,

@@ -321,6 +321,124 @@ fn cmd_ingest(args: &Args) -> Result<bool, String> {
     }
 }
 
+/// Rows of every model for one replay.
+struct ReplayRows {
+    win: ps_analytics::models::MatchRows,
+    duel: ps_analytics::models::MatchRows,
+}
+
+fn replay_rows(data: &Arc<GameData>, file: &str) -> Result<ReplayRows, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let a =
+        analyze(data.clone(), &bytes, Options::default()).map_err(|e| format!("{file}: {e}"))?;
+    let meta = &a.document.meta;
+    let id = meta.match_id.clone();
+    let time = meta.started_unix;
+    let prices: Vec<f64> = a
+        .log
+        .weapons
+        .iter()
+        .map(|w| {
+            data.catalog
+                .weapons
+                .iter()
+                .find(|x| &x.id == w)
+                .map(|x| x.price as f64)
+                .unwrap_or(0.0)
+        })
+        .collect();
+    let p = |w: u8| prices.get(w as usize).copied().unwrap_or(0.0);
+    let duels = ps_analytics::duel::duels(&a.log, &p);
+    let mk = |rows| ps_analytics::models::MatchRows {
+        match_id: id.clone(),
+        started_unix: time,
+        // Recordings made by `record-bots` (also with `--as-humans`) are
+        // development data: never human, whatever their join messages say.
+        human: !meta.bots_only && !meta.game_version.starts_with("bots/"),
+        data_fingerprint: meta.data_fingerprint.clone(),
+        rows,
+    };
+    Ok(ReplayRows {
+        win: mk(ps_analytics::winprob::win_rows(
+            &a.log, a.timers, &id, time, false,
+        )),
+        duel: mk(ps_analytics::duel::duel_rows(&duels, &id, time)),
+    })
+}
+
+/// `models fit <replays…> --out models.json` and
+/// `models drift --models models.json <replays…>`.
+fn cmd_models(args: &Args) -> Result<bool, String> {
+    let data = data(args)?;
+    let files: Vec<&String> = args.pos.iter().skip(2).collect();
+    if files.is_empty() {
+        return Err("models: no replay given".into());
+    }
+    let mut rows = Vec::new();
+    for f in &files {
+        match replay_rows(&data, f) {
+            Ok(r) => rows.push(r),
+            Err(e) => eprintln!("skipped: {e}"),
+        }
+    }
+    let (win, duel): (Vec<_>, Vec<_>) = rows.into_iter().map(|r| (r.win, r.duel)).unzip();
+    match args.pos.get(1).map(String::as_str) {
+        Some("fit") => {
+            let out = args.get("out").ok_or("--out required")?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let mut set = ps_analytics::models::ModelSet {
+                format: ps_analytics::models::MODELS_FORMAT,
+                models: Vec::new(),
+            };
+            for (id, feats, rows) in [
+                ("win", &ps_analytics::state::WIN_FEATURES[..], &win),
+                ("duel", &ps_analytics::duel::DUEL_FEATURES[..], &duel),
+            ] {
+                match ps_analytics::models::fit(id, feats, rows, now) {
+                    Ok(m) => {
+                        eprintln!(
+                            "{id}: {:?}, {} matches ({} human), test Brier {:.4} (base {:.4}), log loss {:.4}, AUC {}, calibration slope {}",
+                            m.status,
+                            m.training.matches,
+                            m.training.human_matches,
+                            m.test.brier,
+                            m.test.brier_base,
+                            m.test.log_loss,
+                            m.test.roc_auc.map(|x| format!("{x:.3}")).unwrap_or("—".into()),
+                            m.test.calibration_slope.map(|x| format!("{x:.2}")).unwrap_or("—".into()),
+                        );
+                        set.models.push(m);
+                    }
+                    Err(e) => eprintln!("{id}: {e}"),
+                }
+            }
+            let json = serde_json::to_string_pretty(&set).map_err(|e| e.to_string())?;
+            std::fs::write(out, json).map_err(|e| format!("{out}: {e}"))?;
+            Ok(true)
+        }
+        Some("drift") => {
+            let path = args.get("models").ok_or("--models required")?;
+            let set: ps_analytics::models::ModelSet = serde_json::from_str(
+                &std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+            )
+            .map_err(|e| e.to_string())?;
+            let mut out = Vec::new();
+            for (id, rows) in [("win", &win), ("duel", &duel)] {
+                if let Some(m) = set.get(id) {
+                    let r: Vec<_> = rows.iter().flat_map(|m| m.rows.iter().cloned()).collect();
+                    out.push(ps_analytics::models::drift(m, &r));
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
+            Ok(true)
+        }
+        _ => Err("usage: ps-analyze models fit <replays…> --out FILE | models drift --models FILE <replays…>".into()),
+    }
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
     let r = match args.pos.first().map(String::as_str) {
@@ -332,7 +450,24 @@ fn main() -> ExitCode {
         Some("record-bots") => cmd_record(&args),
         Some("catalog") => cmd_catalog(&args),
         Some("ingest") => cmd_ingest(&args),
-        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE] | ingest --config FILE [run|status|reprocess]".into()),
+        Some("models") => cmd_models(&args),
+        Some("meta") => {
+            let dir = args.pos.get(1).ok_or("meta: missing matches directory");
+            dir.map_err(str::to_string).and_then(|dir| {
+                let prices = data(&args)
+                    .map(|d| d.catalog.weapons.iter().map(|w| (w.id.clone(), w.price)).collect())
+                    .unwrap_or_default();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                ingest::write_meta(Path::new(dir), &prices, now).map(|n| {
+                    eprintln!("meta.json: {n} documents");
+                    true
+                })
+            })
+        }
+        _ => Err("usage: ps-analyze analyze|validate <replay.psrp> [--out DIR] | record-bots --map MAP --out FILE | catalog [--out FILE] | ingest --config FILE [run|status|reprocess] | models fit|drift … | meta <matches dir>".into()),
     };
     match r {
         Ok(true) => ExitCode::SUCCESS,

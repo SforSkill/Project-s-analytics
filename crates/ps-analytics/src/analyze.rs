@@ -138,6 +138,8 @@ pub struct ReplayChunkRef {
 
 pub struct Analysis {
     pub document: MatchDocument,
+    /// Round and bomb timers of the replay's rules (model features).
+    pub timers: Timers,
     pub log: MatchLog,
     pub chunks: Vec<Chunk>,
     /// Shots are kept out of `match.json` (size): written apart.
@@ -348,6 +350,7 @@ pub fn analyze(
     document.quality = Some(quality(&document));
     document.lineage = Some(lineage(&document));
     Ok(Analysis {
+        timers,
         shots: log.shots.clone(),
         damages: log.damages.clone(),
         sightings: log.sightings.clone(),

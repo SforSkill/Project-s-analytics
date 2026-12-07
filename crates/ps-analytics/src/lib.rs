@@ -38,6 +38,7 @@ pub mod identity;
 pub mod inference;
 pub mod info;
 pub mod learn;
+pub mod meta;
 pub mod model;
 pub mod models;
 pub mod quality;

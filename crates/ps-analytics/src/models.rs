@@ -62,6 +62,10 @@ pub struct RegisteredModel {
     pub test: Scores,
     /// 95 % cluster bootstrap interval of the test Brier score (by match).
     pub test_brier_ci: Option<(f64, f64)>,
+    /// Test-set predictions (at most 2000, evenly spaced): reference
+    /// distribution for drift monitoring (PSI).
+    #[serde(default)]
+    pub reference: Vec<f64>,
     pub created_unix: u64,
     pub notes: Vec<String>,
 }
@@ -85,6 +89,7 @@ impl RegisteredModel {
             valid: Scores::default(),
             test: Scores::default(),
             test_brier_ci: None,
+            reference: Vec::new(),
             created_unix: 0,
             notes: vec![note.into()],
         }
@@ -139,6 +144,13 @@ pub fn fit(
         let y: Vec<bool> = rs.iter().map(|r| r.y).collect();
         score(&p, &y, 10)
     };
+    let mut reference: Vec<f64> = test.iter().map(|r| model.predict(&r.x)).collect();
+    if reference.len() > 2000 {
+        let step = reference.len() as f64 / 2000.0;
+        reference = (0..2000)
+            .map(|i| reference[(i as f64 * step) as usize])
+            .collect();
+    }
     let v = eval(&valid);
     let t = eval(&test);
     let mut by_match: std::collections::BTreeMap<&str, Vec<&Row>> = Default::default();
@@ -201,6 +213,7 @@ pub fn fit(
         valid: v,
         test: t,
         test_brier_ci,
+        reference,
         created_unix,
         notes,
     })
@@ -264,5 +277,40 @@ mod tests {
     fn too_few_matches_is_data_required() {
         let e = fit("t", &["x"], &synthetic(1, true), 0).unwrap_err();
         assert!(e.starts_with("DATA_REQUIRED"));
+    }
+}
+
+/// Drift of a model on new rows: PSI of its predictions against the
+/// reference test predictions, and the Brier score on the new rows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Drift {
+    pub id: String,
+    pub version: String,
+    pub rows: usize,
+    pub psi: Option<f64>,
+    pub brier: Option<f64>,
+    pub reference_brier: f64,
+    /// `stable` (< 0.1), `moderate` (0.1–0.25), `major` (> 0.25), `unknown`.
+    pub level: String,
+}
+
+pub fn drift(m: &RegisteredModel, rows: &[Row]) -> Drift {
+    let p: Vec<f64> = rows.iter().map(|r| m.model.predict(&r.x)).collect();
+    let y: Vec<bool> = rows.iter().map(|r| r.y).collect();
+    let psi = crate::learn::psi(&m.reference, &p, 10);
+    Drift {
+        id: m.id.clone(),
+        version: m.version.clone(),
+        rows: rows.len(),
+        psi,
+        brier: (!rows.is_empty()).then(|| score(&p, &y, 1).brier),
+        reference_brier: m.test.brier,
+        level: match psi {
+            None => "unknown",
+            Some(x) if x < 0.1 => "stable",
+            Some(x) if x <= 0.25 => "moderate",
+            Some(_) => "major",
+        }
+        .into(),
     }
 }
