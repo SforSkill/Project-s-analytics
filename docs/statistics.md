@@ -277,3 +277,79 @@ D'abord les conseils « improve » du coach, dans leur ordre, puis les axes ADN 
   - `analysis_version`,
   - la version de chaque module.
 - `stale` liste les raisons de recalculer une analyse stockée. Il refuse de comparer deux matchs différents.
+
+## Analyse v4 : contexte, conversions et adaptabilité
+
+Calculées sur les rounds joués en direct, kills sur un adversaire seulement. Tests : `formulas::extra_context_metrics`, `formulas::kast_after_a_loss_a_win_and_a_losing_streak`, `advanced::components_match_the_engines`. Liste complète, unités et formules : [metrics.md](metrics.md).
+
+### Contexte des morts, vu par la victime (`extra.rs`)
+
+`death.while_blind_share`, `death.through_smoke_share`, `death.wallbanged_share`, `death.headshot_share` : part des morts avec l'état correspondant de `KillRec` (même source que les parts de `kills`, mais du côté de la victime). `death.height_disadvantage_share` : le tueur était au moins `HEIGHT_DELTA` = 64 u plus haut (axe vertical y) ; le dénominateur ne compte que les morts dont la position du tueur est connue. `death.time_in_round` et `kills.time_in_round` : médianes du temps écoulé depuis le début du round. `death.distance` : médiane de la distance 3D tueur–victime.
+
+### Kills
+
+- `kills.first_bullet_share` : un tir du tueur au tick du kill avec un indice de recul nul. Les kills sans tir à ce tick (grenade, feu) sortent du dénominateur.
+- `kills.one_hit_share` : un seul événement de dégâts du tueur sur la victime dans le round, jusqu'au kill.
+- `kills.height_advantage_share` : définition symétrique de celle de la mort en contrebas.
+
+### Conversions (association, pas causalité)
+
+- `impact.round_win_with_kill` : rounds gagnés parmi ceux avec au moins un kill du joueur.
+- `impact.multikill_conversion` : la même chose avec au moins deux kills.
+- `impact.opening_kill_conversion` : rounds gagnés après une ouverture du joueur.
+- `impact.opening_death_loss_rate` : rounds perdus après sa mort d'ouverture.
+- `opening.traded_rate` : morts d'ouverture vengées, avec la fenêtre d'échange de `stats::trades` (5 s).
+- `opening.timing` : moment du premier kill quand le joueur y est impliqué.
+
+### Économie, survie, objectifs
+
+- `economy.save_rate` : rounds perdus par l'équipe et terminés en vie.
+- `economy.enemy_value_destroyed` : Σ `victim_value` des kills, par round.
+- `economy.value_at_death` : médiane de la valeur portée à la mort.
+- `general.alive_share` : temps en vie sur le temps de jeu des rounds.
+- `general.first_contact_time` : premier engagement (ligne de vue) du round.
+- `objective.post_plant_kill_share` : kills après l'événement `planted` du round.
+- `objective.plant_timing` : moment de la pose.
+- `objective.defuse_duration` : du dernier `defuse_started` du joueur au `defused`.
+- `objective.bomb_drops_per_carry` : événements `dropped` (morts comprises) par round où le drapeau `HAS_BOMB` du joueur a été vu.
+
+### Espacement, mouvement, utilitaires, équipe
+
+- `positioning.nearest_teammate_distance` : médiane, échantillonnée chaque seconde en vie, de la distance horizontale au coéquipier vivant le plus proche.
+- `movement.jumps_per_round` : transitions sol → air en vie entre deux échantillons de piste. Échantillonnage tous les `track.every` ticks : un saut plus court que l'intervalle est manqué.
+- Flashs : un aveuglement est rattaché à la flash du même lanceur dont la détonation est à 2 ticks près.
+  - `utility.enemies_per_flash` : adversaires aveuglés par flash.
+  - `utility.self_flash_rate` : flashs qui ont aveuglé le lanceur.
+  - `utility.wasted_flash_rate` : flashs sans aucun adversaire aveuglé.
+- `utility.smoke_time_per_round` : Σ (dissipation − détonation) des fumées lancées.
+- `utility.first_throw_time` : premier utilitaire lancé dans le round.
+- `teamplay.damage_contribution_rate` : adversaires tués par un coéquipier que le joueur avait touchés avant dans le round.
+- `trading.trader_distance` : distance horizontale entre le joueur au moment où il venge un coéquipier et l'endroit où ce coéquipier est mort.
+
+### Adaptabilité et prévisibilité
+
+- `adapt.after_loss_kast`, `adapt.after_win_kast`, `adapt.after_streak_kast` : KAST dans les rounds qui suivent, pour l'équipe du joueur, un round perdu, un round gagné, ou au moins deux rounds perdus d'affilée. Le premier round du match n'a pas de précédent.
+- `adapt.position_repeat_rate` (morts) et `adapt.kill_position_repeat_rate` (kills) : part des événements à moins de `REPEAT_RADIUS` = 400 u d'un événement antérieur du même joueur, du même côté, dans un autre round. C'est un indicateur indirect de prévisibilité : la navmesh manque pour parler de positions nommées.
+
+### Sous-scores S-* (`scores.rs`)
+
+Voir [s-scores.md](s-scores.md).
+
+## Analyse v4 : pression, espace, valeur économique, frictions
+
+Toutes ces métriques sont expérimentales ou en attente de données (`needs_data`, avec un modèle). Leurs seuils sont documentés dans les paramètres du registre ; aucun n'est calibré sur des matchs humains.
+
+- **Fenêtre de pression** (`extra.rs`) : elle commence au kill qui laisse le joueur seul dans son camp face à au moins un adversaire, et finit à sa mort ou à la fin du round. Il y a une fenêtre par camp et par round, comme pour `stats::clutches`.
+- **`clutch.pressure_aim_delta`** = Σ (touché − précision du joueur hors pression, dans le même match) / tirs sous pression. Il s'agit d'un ratio de sommes, agrégeable d'un match à l'autre : le joueur est comparé à lui-même.
+- **`clutch.pressure_movement_delta`** : même construction, avec les tirs au sol à la vitesse précise.
+- **`clutch.pressure_decision_delta`** : même construction, avec les morts en ligne de vue d'au moins deux adversaires (expositions de la simulation). C'est un indicateur indirect d'exposition, pas un jugement de la décision.
+- **`movement.counter_strafe_timing`** : médiane du temps entre le retour à la vitesse précise et le tir, sur les tirs classés « contre-strafe » (`collect.rs`, fenêtre de 0,3 s, résolution : le tick).
+- **`utility.overlap`** : part des fumées qui éclatent dans le rayon d'une fumée encore active d'un coéquipier. C'est une approximation géométrique, sans calcul de visibilité.
+- **`teamplay.bad_spacing_rate`** : deux coéquipiers à moins de 300 u l'un de l'autre, tués par le même adversaire en moins de 2 s. L'incident est attribué à la première victime.
+- **`teamplay.premature_exposure_rate`** : mort pendant qu'une flash d'un coéquipier était en l'air, si elle éclate dans les 1,5 s suivantes à moins de 1200 u. Ces deux nouveaux types entrent dans le TIS (`teamplay.interference_score`, version 2). Ils n'entrent pas dans `teamplay.incident_consequence_rate`, parce qu'ils sont définis par une mort.
+- **`duels.execution_quality`** = (victoires − Σ xD) / duels décidés.
+- **`duels.lost_advantage_rate`** = duels perdus avec xD ≥ 0,6 / duels avec xD ≥ 0,6.
+- **`impact.space_value`** : variation des kills de coéquipiers sur des adversaires qui avaient touché le joueur dans les 3 s précédentes, quand le joueur ne les avait pas touchés. Elle est partagée entre les joueurs concernés et ne fait pas partie de la somme conservée.
+- **`impact.economic_value`** = Σ rounds [p(camp) − p(camp | équipement − celui du joueur)] au passage en live. C'est une méthode marginale, pas une part additive. Elle vaut 0 avec le modèle à information limitée, qui ne voit pas l'équipement.
+- **`impact.team_enablement`** = assist_value + utility_value + space_value.
+- **`impact.contribution_above_expected`** = (WPA net − rounds · moyenne du lobby du WPA net par round) / rounds. Sa somme sur le lobby est nulle (test `advanced::wpa_is_conserved_round_by_round`).

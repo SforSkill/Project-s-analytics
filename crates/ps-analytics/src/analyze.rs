@@ -1,5 +1,6 @@
 //! Entry point: re-simulates a `.psrp` replay and produces the analysis.
 
+use crate::adv::{AdvancedMatch, advanced};
 use crate::coach::{Coaching, coaching};
 use crate::collect::{Collector, mode_name};
 use crate::detail::{Detail, detail};
@@ -7,10 +8,12 @@ use crate::dna::{Dna, DnaCounts, dna};
 use crate::drills::{Session, session};
 use crate::highlights::{Highlight, highlights};
 use crate::model::*;
+use crate::models::ModelSet;
 use crate::quality::{Lineage, Quality, lineage, quality};
 use crate::rating::{Rating, rating};
 use crate::registry::{Comp, Ctx, components};
 use crate::role::{RoleCounts, Roles, infer};
+use crate::state::Timers;
 use crate::stats::{PlayerStats, player_stats};
 use crate::validate::{Validation, validate};
 use crate::webreplay::{Chunk, chunks};
@@ -38,15 +41,21 @@ pub enum AnalyzeError {
     Sim(String),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Track sampling interval in ticks (4 = 32 Hz at 128 ticks/s).
     pub sample_every: u32,
+    /// Registered models (xD, win probability). Without them the
+    /// model-based values are unavailable (DATA_REQUIRED), never guessed.
+    pub models: Option<Arc<ModelSet>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { sample_every: 4 }
+        Options {
+            sample_every: 4,
+            models: None,
+        }
     }
 }
 
@@ -79,6 +88,13 @@ pub struct PlayerEntry {
     /// Training drills generated from the coach tips (`drills`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drills: Option<Session>,
+    /// Verified identity (`identity`), set by the ingestion from the game
+    /// server's identity document; absent for a file analysed by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<crate::identity::PlayerIdentity>,
+    /// S-Rating 0.2 (experimental, `rating::rating_v2`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating_v2: Option<crate::rating::RatingV2>,
 }
 
 /// The public analysis of a match (`match.json`).
@@ -105,6 +121,10 @@ pub struct MatchDocument {
     /// Inputs and module versions that produced it (`quality::lineage`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lineage: Option<Lineage>,
+    /// Duels, WPA timeline, death analyses, incidents, heatmaps and the
+    /// models used (analysis v4). Per-player components are in `players[].metrics`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advanced: Option<AdvancedMatch>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +138,8 @@ pub struct ReplayChunkRef {
 
 pub struct Analysis {
     pub document: MatchDocument,
+    /// Round and bomb timers of the replay's rules (model features).
+    pub timers: Timers,
     pub log: MatchLog,
     pub chunks: Vec<Chunk>,
     /// Shots are kept out of `match.json` (size): written apart.
@@ -229,6 +251,7 @@ pub fn analyze(
         score,
         winner_squad,
         finished,
+        source: None,
     };
     let chunks = chunks(&log);
     let clamped = chunks.iter().map(|c| c.clamped).sum();
@@ -237,6 +260,18 @@ pub fn analyze(
     let coach = coaching(&log, &stats);
     let details = detail(&log, &stats, &prices);
     let roles = squad_roles(&log.players, &stats);
+    let weapon_prices: Vec<f64> = log
+        .weapons
+        .iter()
+        .map(|w| prices.get(w).copied().unwrap_or(0) as f64)
+        .collect();
+    let timers = Timers {
+        round_s: header.rules.round_time as f64,
+        bomb_s: header.rules.bomb.timer as f64,
+    };
+    let adv = advanced(&log, timers, opts.models.as_deref(), &|w: u8| {
+        weapon_prices.get(w as usize).copied().unwrap_or(0.0)
+    });
     let no_population = BTreeMap::new();
     let players = log
         .players
@@ -255,6 +290,7 @@ pub fn analyze(
                 detail: &detail,
                 rating: rating.as_ref().map(|r| r.value),
                 won,
+                adv: adv.players.get(info.pid as usize),
             });
             let counts = DnaCounts::from_stats(&stats);
             let player_dna = dna(&counts, &no_population);
@@ -265,6 +301,11 @@ pub fn analyze(
                 dna: Some(player_dna),
                 dna_counts: Some(counts),
                 drills: Some(drills),
+                identity: None,
+                rating_v2: adv
+                    .players
+                    .get(info.pid as usize)
+                    .and_then(|p| p.rating_v2.clone()),
                 coach,
                 detail,
                 info,
@@ -274,6 +315,21 @@ pub fn analyze(
             }
         })
         .collect();
+    let mut players: Vec<PlayerEntry> = players;
+    // Sub-scores: each player against the lobby of this match (scores.rs).
+    let scored = crate::scores::subscores(
+        &players
+            .iter()
+            .map(|p| (&p.metrics, &p.samples, p.stats.rounds as f64))
+            .collect::<Vec<_>>(),
+    );
+    for (p, sc) in players.iter_mut().zip(scored) {
+        let rounds = p.stats.rounds as f64;
+        for (id, s) in sc {
+            p.metrics
+                .insert(id.to_string(), crate::scores::comp(&s, rounds));
+        }
+    }
     let replay_refs = chunks
         .iter()
         .map(|c| ReplayChunkRef {
@@ -301,10 +357,15 @@ pub fn analyze(
         final_state_hash: format!("{final_hash:016x}"),
         quality: None,
         lineage: None,
+        advanced: Some(AdvancedMatch {
+            players: Vec::new(),
+            ..adv
+        }),
     };
     document.quality = Some(quality(&document));
     document.lineage = Some(lineage(&document));
     Ok(Analysis {
+        timers,
         shots: log.shots.clone(),
         damages: log.damages.clone(),
         sightings: log.sightings.clone(),

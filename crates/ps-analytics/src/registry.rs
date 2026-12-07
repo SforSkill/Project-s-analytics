@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+mod adv_defs;
+
 /// Version of the catalog format (not of the metrics: each has its own).
 pub const CATALOG_VERSION: u32 = 1;
 
@@ -187,6 +189,10 @@ pub enum Aggregation {
     Ratio,
     /// Median of the pooled samples.
     Median,
+    /// Kaplan–Meier median of pooled censored durations: a sample `v < 0` is
+    /// censored at `−v − 0.5` (the event had not happened when observation
+    /// stopped).
+    SurvivalMedian,
 }
 
 /// Interval shown with a value over several matches.
@@ -221,6 +227,8 @@ pub enum Dim {
     Grenade,
     /// Kills in the round (2k…5k).
     RoundKills,
+    /// Primary cause of a death (Death Cause Analysis).
+    Cause,
 }
 
 /// Global rules a metric follows; documented once in `docs/metrics.md`.
@@ -290,7 +298,7 @@ impl Comp {
             ..Default::default()
         }
     }
-    fn ratio(n: f64, d: f64) -> Comp {
+    pub(crate) fn ratio(n: f64, d: f64) -> Comp {
         Comp {
             n,
             d: Some(d),
@@ -322,6 +330,8 @@ pub struct Ctx<'a> {
     pub rating: Option<f64>,
     /// Match result for the player's squad; `None` if unfinished or drawn.
     pub won: Option<bool>,
+    /// Output of the advanced engines (analysis v4), when they ran.
+    pub adv: Option<&'a crate::adv::PlayerAdvanced>,
 }
 
 type CompFn = fn(&Ctx) -> Comp;
@@ -332,6 +342,11 @@ pub enum Source {
     None,
     Comp(CompFn),
     Samples(SampleFn),
+    /// Read from [`crate::adv::PlayerAdvanced`] under the metric id.
+    Adv,
+    /// Sub-score set by the match-level pass of [`crate::scores`] (it needs
+    /// every player's components).
+    Score,
 }
 
 #[derive(Clone, Serialize)]
@@ -486,13 +501,17 @@ impl Metric {
     fn finish(mut self) -> Self {
         let mut v = vec!["stat", "trend", "compare", "by_match_field"];
         match self.aggregation {
-            Aggregation::Median => v.extend(["histogram"]),
+            Aggregation::Median | Aggregation::SurvivalMedian => v.extend(["histogram"]),
             Aggregation::Ratio | Aggregation::Sum => v.extend(["per_match_distribution"]),
         }
         if !self.dims.is_empty() {
             v.push("breakdown");
         }
-        if self.status == Status::Planned || self.status == Status::NeedsData {
+        if self.aggregation == Aggregation::SurvivalMedian {
+            v.push("survival_curve");
+        }
+        if self.status == Status::Planned || (self.status == Status::NeedsData && !self.computed())
+        {
             v.clear();
         }
         self.views = v;
@@ -734,6 +753,33 @@ fn build() -> Vec<Metric> {
             .sample("rounds", 50)
             .params(&["trade_window = 5 s"])
             .tests(&["formulas::kast_adr_kd_and_opening"]),
+        Metric::new("adapt.after_loss_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une défaite", "KAST after a loss")
+            .desc("KAST dans les rounds qui suivent un round perdu par l'équipe : capacité à rebondir.", "KAST in rounds right after a round the team lost: ability to bounce back.")
+            .formula("KAST rounds after a lost round / rounds after a lost round")
+            .ratio(|c| r(c.stats.counts.after_loss_kast, c.stats.counts.after_loss_rounds))
+            .sample("rounds", 20)
+            .params(&["trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
+        Metric::new("adapt.after_win_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une victoire", "KAST after a win")
+            .desc("KAST dans les rounds qui suivent un round gagné : référence pour lire le KAST après une défaite.", "KAST in rounds right after a round won: the reference for KAST after a loss.")
+            .formula("KAST rounds after a won round / rounds after a won round")
+            .ratio(|c| r(c.stats.counts.after_win_kast, c.stats.counts.after_win_rounds))
+            .sample("rounds", 20)
+            .params(&["trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
+        Metric::new("adapt.after_streak_kast", C::Adaptability, "momentum", Contextual, Proportion, HigherIsBetter)
+            .name("KAST après une série de défaites", "KAST after a losing streak")
+            .desc("KAST dans les rounds qui suivent au moins deux rounds perdus d'affilée.", "KAST in rounds after at least two rounds lost in a row.")
+            .formula("KAST rounds after ≥ 2 lost rounds / such rounds")
+            .ratio(|c| r(c.stats.counts.after_streak_kast, c.stats.counts.after_streak_rounds))
+            .sample("rounds", 20)
+            .params(&["streak = 2 rounds", "trade_window = 5 s"])
+            .tests(&["formulas::kast_after_a_loss_a_win_and_a_losing_streak"])
+            .experimental(),
         Metric::new("general.survival", C::General, "consistency", Direct, Proportion, HigherIsBetter)
             .name("Survie", "Survival")
             .desc("Rounds terminés en vie.", "Rounds ended alive.")
@@ -2083,6 +2129,12 @@ fn build() -> Vec<Metric> {
     ] {
         p.push(m);
     }
+    for m in adv_defs::defs() {
+        match v.iter().position(|x| x.id == m.id) {
+            Some(i) => v[i] = m,
+            None => v.push(m),
+        }
+    }
     for m in &mut v {
         if m.description.fr.is_empty() {
             m.description = Text {
@@ -2109,6 +2161,17 @@ pub fn components(c: &Ctx) -> (BTreeMap<String, Comp>, BTreeMap<String, Vec<f32>
             }
             Source::Samples(f) => {
                 samples.insert(m.id.to_string(), f(&c.detail.samples).clone());
+            }
+            Source::Score => {}
+            Source::Adv => {
+                if let Some(a) = c.adv {
+                    if let Some(x) = a.comps.get(m.id) {
+                        comps.insert(m.id.to_string(), x.clone());
+                    }
+                    if let Some(x) = a.samples.get(m.id) {
+                        samples.insert(m.id.to_string(), x.clone());
+                    }
+                }
             }
         }
     }
@@ -2248,6 +2311,77 @@ pub fn markdown() -> String {
             );
         }
         s.push('\n');
+    }
+    s
+}
+
+/// Engine that produces a metric's components (for the traceability matrix).
+fn engine(m: &Metric) -> &'static str {
+    match m.source {
+        Source::None => "—",
+        Source::Comp(_) | Source::Samples(_) => "stats.rs / detail.rs",
+        Source::Score => "scores.rs",
+        Source::Adv => match m.category {
+            Category::Aim | Category::Crosshair | Category::Recoil => "aim.rs",
+            Category::Duels => "duel.rs",
+            Category::Impact | Category::Clutch => "winprob.rs",
+            Category::Awareness => "info.rs + tactics.rs",
+            Category::Rating => "rating.rs",
+            Category::Trading => "info.rs + aim.rs",
+            _ => "tactics.rs / adv.rs",
+        },
+    }
+}
+
+/// `docs/metric-matrix.md`: metric → data → source → precision → algorithm
+/// → test, generated from the registry.
+pub fn matrix_markdown() -> String {
+    use std::fmt::Write;
+    let mut s = String::new();
+    let _ = writeln!(s, "# Matrice de traçabilité des métriques\n");
+    let _ = writeln!(
+        s,
+        "Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test registry`). Données : toutes les métriques sont calculées sur la re-simulation déterministe du replay (état autoritaire du serveur). Précision : classe scientifique et état (voir [metrics.md](metrics.md)).\n"
+    );
+    s.push_str("| Métrique | Données (unité d'échantillon) | Source (moteur) | Précision | Algorithme | Tests |\n|---|---|---|---|---|---|\n");
+    for m in metrics() {
+        let algo = if m.formula.is_empty() {
+            format!(
+                "prévue, bloquée par {}",
+                m.blocked_by
+                    .iter()
+                    .map(label)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        } else if m.parameters.is_empty() {
+            format!("`{}`", m.formula.replace('|', "\\|"))
+        } else {
+            format!(
+                "`{}` ; {}",
+                m.formula.replace('|', "\\|"),
+                m.parameters.join(" ; ").replace('|', "\\|")
+            )
+        };
+        let _ = writeln!(
+            s,
+            "| `{}` | {} | {} | {} / {} | {} | {} |",
+            m.id,
+            if m.sample_unit.is_empty() {
+                "—"
+            } else {
+                m.sample_unit
+            },
+            engine(m),
+            label(&m.class),
+            label(&m.status),
+            algo,
+            if m.tests.is_empty() {
+                "—".to_string()
+            } else {
+                m.tests.join(", ")
+            },
+        );
     }
     s
 }

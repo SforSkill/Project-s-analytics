@@ -182,7 +182,15 @@ fn golden_redline() {
 #[test]
 fn track_interpolation_error() {
     let replay = std::fs::read(golden_dir().join("de_foundry-s7.psrp")).unwrap();
-    let full = analyze(data(), &replay, Options { sample_every: 1 }).unwrap();
+    let full = analyze(
+        data(),
+        &replay,
+        Options {
+            sample_every: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let s = &full.log.track.samples;
     let mut errs: Vec<f32> = Vec::new();
     let mut teleports = 0;

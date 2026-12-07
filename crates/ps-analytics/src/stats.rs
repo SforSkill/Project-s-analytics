@@ -83,6 +83,20 @@ pub struct StatCounts {
     pub accurate_shots: u32,
     /// Sum of the horizontal speeds at every shot (u/s).
     pub speed_sum: f64,
+    /// Rounds played right after the team lost / won the previous round,
+    /// after two or more losses in a row, and the KAST rounds among them.
+    #[serde(default)]
+    pub after_loss_rounds: u32,
+    #[serde(default)]
+    pub after_loss_kast: u32,
+    #[serde(default)]
+    pub after_win_rounds: u32,
+    #[serde(default)]
+    pub after_win_kast: u32,
+    #[serde(default)]
+    pub after_streak_rounds: u32,
+    #[serde(default)]
+    pub after_streak_kast: u32,
 }
 
 fn ratio(n: f64, d: f64) -> Option<f64> {
@@ -199,6 +213,9 @@ pub fn player_stats(log: &MatchLog) -> Vec<PlayerStats> {
         .collect();
     let facts = round_facts(log);
     let rounds: Vec<&RoundLog> = live_rounds(log).collect();
+    // Per squad: did it win the previous round, and its current loss streak.
+    let mut prev_won: [Option<bool>; 2] = [None, None];
+    let mut losses = [0u32; 2];
 
     for (r, f) in rounds.iter().zip(&facts) {
         let mut kast = vec![false; n];
@@ -253,6 +270,29 @@ pub fn player_stats(log: &MatchLog) -> Vec<PlayerStats> {
             if kast[p] {
                 st[p].counts.kast_rounds += 1;
             }
+            if let Some(sq) = log
+                .players
+                .get(p)
+                .map(|i| i.squad as usize)
+                .filter(|s| *s < 2)
+            {
+                let c = &mut st[p].counts;
+                match prev_won[sq] {
+                    Some(false) => {
+                        c.after_loss_rounds += 1;
+                        c.after_loss_kast += kast[p] as u32;
+                        if losses[sq] >= 2 {
+                            c.after_streak_rounds += 1;
+                            c.after_streak_kast += kast[p] as u32;
+                        }
+                    }
+                    Some(true) => {
+                        c.after_win_rounds += 1;
+                        c.after_win_kast += kast[p] as u32;
+                    }
+                    None => {}
+                }
+            }
             let k = round_kills[p].min(5) as usize;
             if k >= 2 {
                 st[p].multi[k] += 1;
@@ -277,6 +317,14 @@ pub fn player_stats(log: &MatchLog) -> Vec<PlayerStats> {
         }
         if let Some(m) = r.mvp {
             st[m as usize].mvps += 1;
+        }
+        for sq in 0..2 {
+            let won = r.winner_squad.map(|w| w as usize == sq);
+            prev_won[sq] = won;
+            losses[sq] = match won {
+                Some(false) => losses[sq] + 1,
+                _ => 0,
+            };
         }
     }
 

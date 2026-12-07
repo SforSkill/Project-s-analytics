@@ -43,6 +43,45 @@ fn horizontal(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
 }
 
+/// Aim of `o` on `e` at this tick (see [`AimFrame`]).
+fn aim_frame(sim: &Sim, o: &Player, e: &Player, oe: Vec3, tick: u32, visible: bool) -> AimFrame {
+    let hb = ps_hitreg::hitboxes(&sim.pose_of(e.id));
+    let head = hb
+        .capsules
+        .iter()
+        .find(|c| c.group == HitGroup::Head)
+        .copied();
+    let target = head
+        .map(|c| (c.a + c.b) * 0.5)
+        .unwrap_or_else(|| eye(e, sim));
+    let dir = (target - oe).normalize_or_zero();
+    let distance = oe.distance(target);
+    let ang = ps_sim_core::math::forward_to_angles(dir);
+    let fwd = o.view.forward();
+    let error = crate::inference::angle_deg(fwd, dir).unwrap_or(180.0);
+    let head_radius = head
+        .map(|c| (c.radius / distance.max(1.0)).atan().to_degrees())
+        .unwrap_or(0.0);
+    let on_target =
+        ps_hitreg::ray_vs_hitboxes(&hb, oe, fwd, distance * 2.0 + 100.0).map(|h| h.group as u8);
+    AimFrame {
+        tick,
+        visible,
+        view_yaw: o.view.yaw,
+        view_pitch: o.view.pitch,
+        target_yaw: ang.yaw,
+        target_pitch: ang.pitch,
+        error,
+        head_radius,
+        on_target,
+        distance,
+        observer_speed: horizontal(o.mv.velocity).length(),
+        enemy_speed: horizontal(e.mv.velocity).length(),
+        observer_alive: o.alive,
+        enemy_alive: e.alive,
+    }
+}
+
 fn eye(p: &Player, sim: &Sim) -> Vec3 {
     p.mv.origin + Vec3::Y * p.mv.eye_height(&sim.data.movement)
 }
@@ -154,6 +193,9 @@ pub struct Collector {
     buy_limits: (u32, u32),
     /// Armor of every slot at the end of the previous tick (helmet price).
     prev_armor: [u8; MAX_SLOTS],
+    /// Open exposure of each `[observer slot][enemy slot]` (index in
+    /// `log.exposures`) and the last tick it was visible.
+    open: Vec<[Option<(usize, u32)>; MAX_SLOTS]>,
 }
 
 impl Collector {
@@ -189,6 +231,7 @@ impl Collector {
             last_pos: [None; MAX_SLOTS],
             buy_limits: buy_limits(&sim.data.catalog),
             prev_armor: [0; MAX_SLOTS],
+            open: vec![[None; MAX_SLOTS]; MAX_SLOTS],
         }
     }
 
@@ -606,6 +649,14 @@ impl Collector {
             stop_ms,
             hit,
         });
+        self.log.shot_aim.push(ShotAim {
+            view_pitch: s.view.pitch,
+            view_yaw: s.view.yaw,
+            recoil_pitch: s.recoil.0,
+            recoil_yaw: s.recoil.1,
+            spread_pitch: s.spread.0,
+            spread_yaw: s.spread.1,
+        });
     }
 
     fn shot_movement(&self, sim: &Sim, s: &ShotReport, limit: f32) -> (ShotMove, Option<f32>) {
@@ -755,6 +806,7 @@ impl Collector {
         let dm = sim.mode() == Mode::Deathmatch;
         let alive: Vec<&Player> = sim.iter_players().filter(playing).collect();
         let mut fresh = Vec::new();
+        let mut frames: Vec<(PlayerId, PlayerId, bool, Vec3)> = Vec::new();
         for o in &alive {
             let oe = eye(o, sim);
             for e in &alive {
@@ -771,8 +823,10 @@ impl Collector {
                 if vis {
                     s.last = Some(tick);
                 }
+                frames.push((o.id, e.id, vis, oe));
             }
         }
+        self.exposure_frames(sim, tick, gap, &frames);
         for (o, e, oe, ee, view) in fresh {
             let (Some(op), Some(ep)) = (self.pid(o), self.pid(e)) else {
                 continue;
@@ -803,6 +857,79 @@ impl Collector {
             // A dead player's sight is reset: a respawn starts a new exposure.
             self.sight[p.id.0 as usize] = [Sight::default(); MAX_SLOTS];
         }
+    }
+
+    /// Exposures: one frame per tick for every visible observer/enemy pair,
+    /// gaps under `gap` ticks bridged (frames marked not visible); closed
+    /// when the gap is longer or a player dies.
+    fn exposure_frames(
+        &mut self,
+        sim: &Sim,
+        tick: u32,
+        gap: u32,
+        pairs: &[(PlayerId, PlayerId, bool, Vec3)],
+    ) {
+        let mut touched = [[false; MAX_SLOTS]; MAX_SLOTS];
+        for &(o, e, vis, oe) in pairs {
+            let (os, es) = (o.0 as usize, e.0 as usize);
+            touched[os][es] = true;
+            let open = self.open[os][es];
+            let continuing = open.is_some_and(|(_, last)| tick - last <= gap);
+            if !vis && !continuing {
+                continue;
+            }
+            let (Some(op), Some(ep)) = (self.pid(o), self.pid(e)) else {
+                continue;
+            };
+            let idx = match open {
+                Some((i, _)) if continuing => i,
+                _ => {
+                    self.log.exposures.push(Exposure {
+                        observer: op,
+                        enemy: ep,
+                        round: self.round,
+                        start: tick,
+                        end: tick,
+                        frames: Vec::new(),
+                        capped: false,
+                    });
+                    self.log.exposures.len() - 1
+                }
+            };
+            let last = if vis {
+                tick
+            } else {
+                open.map(|(_, l)| l).unwrap_or(tick)
+            };
+            self.open[os][es] = Some((idx, last));
+            let (Some(op_), Some(ep_)) = (sim.player(o), sim.player(e)) else {
+                continue;
+            };
+            let frame = aim_frame(sim, op_, ep_, oe, tick, vis);
+            let x = &mut self.log.exposures[idx];
+            if vis {
+                x.end = tick;
+            }
+            if x.frames.len() < EXPOSURE_FRAMES {
+                x.frames.push(frame);
+            } else {
+                x.capped = true;
+            }
+        }
+        // Pairs not evaluated this tick (a player died or left): closed.
+        for os in 0..MAX_SLOTS {
+            for es in 0..MAX_SLOTS {
+                if !touched[os][es] {
+                    self.open[os][es] = None;
+                } else if let Some((_, last)) = self.open[os][es]
+                    && tick - last > gap
+                {
+                    self.open[os][es] = None;
+                }
+            }
+        }
+        // Frames after the last visible tick of a closed exposure are kept
+        // only up to its end.
     }
 
     fn sample(&mut self, sim: &Sim, tick: u32) {
@@ -876,6 +1003,11 @@ impl Collector {
             }
         }
         resolve_sightings(&mut self.log);
+        // Bridged frames after the last visible tick belong to no exposure.
+        for x in &mut self.log.exposures {
+            let end = x.end;
+            x.frames.retain(|f| f.tick <= end);
+        }
         self.log
     }
 }

@@ -23,24 +23,40 @@
 //!
 //! The library does no file or network I/O: the `ps-analyze` CLI does.
 
+pub mod adv;
+pub mod aim;
 pub mod analyze;
 pub mod coach;
 pub mod collect;
+pub mod costs;
 pub mod detail;
 pub mod dna;
 pub mod drills;
+pub mod duel;
 pub mod experiment;
+pub mod extra;
+pub mod features;
 pub mod highlights;
+pub mod identity;
 pub mod inference;
+pub mod info;
+pub mod learn;
+pub mod meta;
 pub mod model;
+pub mod models;
 pub mod quality;
 pub mod rating;
 pub mod registry;
 pub mod role;
+pub mod scores;
 pub mod skills;
+pub mod state;
 pub mod stats;
+pub mod tactics;
+pub mod timeline;
 pub mod validate;
 pub mod webreplay;
 pub mod whatif;
+pub mod winprob;
 
 pub use analyze::{Analysis, AnalyzeError, MatchDocument, Options, analyze, match_id};

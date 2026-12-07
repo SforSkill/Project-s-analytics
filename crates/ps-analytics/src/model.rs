@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Version of the analysis output (`match.json`). Bumped on any breaking change.
-pub const ANALYSIS_VERSION: u32 = 3;
+pub const ANALYSIS_VERSION: u32 = 4;
 
 pub type Pid = u16;
 pub type Pos = [f32; 3];
@@ -53,6 +53,9 @@ pub struct MatchMeta {
     /// Winning squad, `None` for a draw or an unfinished match.
     pub winner_squad: Option<u8>,
     pub finished: bool,
+    /// Origin of the match (`identity::MatchSource`), set by the ingestion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::identity::MatchSource>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,6 +188,19 @@ pub struct ShotRec {
     /// when it was within [`STOP_WINDOW_S`].
     pub stop_ms: Option<f32>,
     pub hit: Option<ShotHitRec>,
+}
+
+/// How the direction of a shot was built, exactly as the simulation does it:
+/// angles of the bullet = view + recoil + spread (degrees, pitch up / yaw
+/// left). Same index as [`MatchLog::shots`]; in memory only.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ShotAim {
+    pub view_pitch: f32,
+    pub view_yaw: f32,
+    pub recoil_pitch: f32,
+    pub recoil_yaw: f32,
+    pub spread_pitch: f32,
+    pub spread_yaw: f32,
 }
 
 /// Window before a shot in which a stop counts as part of the shot.
@@ -357,6 +373,59 @@ pub enum SightOutcome {
     None,
 }
 
+/// A continuous period during which `enemy` was in `observer`'s line of
+/// sight (eye to eye, gaps under [`SIGHTING_GAP_S`] bridged), with the aim
+/// of the observer at **every tick** (the simulation's resolution): the raw
+/// material of acquisition, flick, tracking, time to kill and duels.
+/// Kept in memory for the analysis; not written to `match.json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Exposure {
+    pub observer: Pid,
+    pub enemy: Pid,
+    pub round: u16,
+    pub start: u32,
+    /// Last tick the enemy was visible.
+    pub end: u32,
+    pub frames: Vec<AimFrame>,
+    /// More than [`EXPOSURE_FRAMES`] ticks: later frames dropped.
+    pub capped: bool,
+}
+
+/// Frames kept per exposure (8 s at 128 ticks/s).
+pub const EXPOSURE_FRAMES: usize = 1024;
+
+/// Aim of the observer on the enemy at one tick of an exposure. Angles in
+/// degrees, in the simulation's convention (`ViewAngles`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct AimFrame {
+    pub tick: u32,
+    /// The enemy was visible at this tick (inside bridged gaps it is not).
+    pub visible: bool,
+    pub view_yaw: f32,
+    pub view_pitch: f32,
+    /// Direction from the observer's eye to the centre of the enemy's head
+    /// hitbox, as angles.
+    pub target_yaw: f32,
+    pub target_pitch: f32,
+    /// Angle between the view and that direction (atan2 of cross and dot:
+    /// exact near 0°).
+    pub error: f32,
+    /// Angular radius of the head hitbox seen from the eye.
+    pub head_radius: f32,
+    /// Hitbox group under the crosshair (ray from the eye along the view
+    /// against the enemy's posed hitboxes), `None` when off the body.
+    pub on_target: Option<HitGroupId>,
+    pub distance: f32,
+    /// Horizontal speeds (u/s).
+    pub observer_speed: f32,
+    pub enemy_speed: f32,
+    pub observer_alive: bool,
+    pub enemy_alive: bool,
+}
+
+/// Compact hit group: 0 head, 1 chest, 2 stomach, 3 arms, 4 legs.
+pub type HitGroupId = u8;
+
 #[derive(Debug, Clone, Default)]
 pub struct Track {
     pub every: u32,
@@ -379,6 +448,10 @@ pub struct MatchLog {
     /// Live time of every player, by state (index = pid).
     pub time: Vec<PlayerTime>,
     pub sightings: Vec<Sighting>,
+    /// Aim decomposition of every shot (same index as `shots`).
+    pub shot_aim: Vec<ShotAim>,
+    /// Every line-of-sight period with per-tick aim (see [`Exposure`]).
+    pub exposures: Vec<Exposure>,
     /// Weapon names by simulation id (index = `WeaponId.0`).
     pub weapons: Vec<String>,
     pub tick_rate: u32,
