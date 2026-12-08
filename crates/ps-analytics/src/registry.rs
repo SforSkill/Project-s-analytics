@@ -278,6 +278,9 @@ pub enum Blocker {
     HumanData,
     /// History of matches over time (computed by the website on stored components).
     History,
+    /// Lineup training attempts logged on the website (Lineup Mastery):
+    /// not in match replays, computed by the website.
+    TrainingAttempts,
 }
 
 /// Additive components of a metric for one player in one match.
@@ -1850,6 +1853,28 @@ fn build() -> Vec<Metric> {
             "Conversion des flashs",
             "Flash conversion",
             &[B::DuelEngine],
+        ),
+        planned(
+            "utility.lineup_training_success",
+            K::Utility,
+            "lineups",
+            Direct,
+            Proportion,
+            HigherIsBetter,
+            "Réussite des lineups à l'entraînement",
+            "Lineup training success",
+            &[B::TrainingAttempts],
+        ),
+        planned(
+            "utility.lineups_mastered",
+            K::Utility,
+            "lineups",
+            Derived,
+            Count,
+            HigherIsBetter,
+            "Lineups maîtrisés",
+            "Lineups mastered",
+            &[B::TrainingAttempts],
         ),
         planned(
             "utility.overlap",

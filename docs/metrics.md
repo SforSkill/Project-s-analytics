@@ -2,7 +2,7 @@
 
 Fichier généré par `tests/registry.rs` depuis `crates/ps-analytics/src/registry.rs` : ne pas modifier à la main (`UPDATE_DOCS=1 cargo test --release --test registry`).
 
-Catalogue v1, analyse v4. **312** métriques déclarées : **82** testées, **173** expérimentales, **28** en attente de données, **29** prévues (non calculées).
+Catalogue v1, analyse v4. **314** métriques déclarées : **82** testées, **173** expérimentales, **28** en attente de données, **31** prévues (non calculées).
 
 ## Lire ce registre
 
@@ -308,6 +308,8 @@ Catalogue v1, analyse v4. **312** métriques déclarées : **82** testées, **17
 | `utility.unused_value_per_death` | Utilitaires perdus à la mort | derived | tested | credits | ratio | `Σ grenade value at death / Σ deaths` | deaths (30) | — |
 | `utility.smoke_coverage` | Lignes bloquées par smoke | contextual | planned | seconds | — | — | — | visibility_engine, navmesh |
 | `utility.flash_conversion` | Flashs converties | contextual | experimental | proportion | ratio | `flashed enemies killed ≤ 2 s / enemies flashed` | enemies flashed (10) | window = 2 s |
+| `utility.lineup_training_success` | Réussite des lineups à l'entraînement | direct | planned | proportion | — | — | — | training_attempts |
+| `utility.lineups_mastered` | Lineups maîtrisés | derived | planned | count | — | — | — | training_attempts |
 | `utility.overlap` | Fumées redondantes | contextual | experimental | proportion | ratio | `smokes inside an active teammate smoke / smokes` | smokes (10) | — |
 | `utility.enemies_per_flash` | Ennemis par flash | direct | experimental | ratio | ratio | `enemies blinded / flashes thrown` | flashes (10) | — |
 | `utility.self_flash_rate` | Auto-flashs | direct | experimental | proportion | ratio | `flashes blinding the thrower / flashes thrown` | flashes (10) | — |
