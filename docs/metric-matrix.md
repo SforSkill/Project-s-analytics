@@ -152,6 +152,8 @@ Fichier généré depuis le registre (`UPDATE_DOCS=1 cargo test --release --test
 | `space.territory_progression` | — | — | contextual / planned | prévue, bloquée par navmesh | — |
 | `utility.smoke_coverage` | — | — | contextual / planned | prévue, bloquée par visibility_engine, navmesh | — |
 | `utility.flash_conversion` | enemies flashed | tactics.rs / adv.rs | contextual / experimental | `flashed enemies killed ≤ 2 s / enemies flashed` ; window = 2 s | advanced::components_match_the_engines |
+| `utility.lineup_training_success` | — | — | direct / planned | prévue, bloquée par training_attempts | — |
+| `utility.lineups_mastered` | — | — | derived / planned | prévue, bloquée par training_attempts | — |
 | `utility.overlap` | smokes | tactics.rs / adv.rs | contextual / experimental | `smokes inside an active teammate smoke / smokes` | formulas::pressure_spacing_overlap_and_counter_strafe, advanced::components_match_the_engines |
 | `economy.purchase_decision_quality` | — | — | counterfactual / planned | prévue, bloquée par round_model, human_data | — |
 | `economy.upset_rate` | disadvantaged rounds | tactics.rs / adv.rs | direct / experimental | `won / rounds with Δequipment ≤ −1000` | advanced::components_match_the_engines |
