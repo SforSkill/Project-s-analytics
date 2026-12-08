@@ -23,7 +23,8 @@ use std::collections::BTreeMap;
 pub const MIN_PARTS: usize = 2;
 pub const MIN_SAMPLE: f64 = 5.0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Better {
     Higher,
     Lower,

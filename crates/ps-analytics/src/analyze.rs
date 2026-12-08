@@ -17,7 +17,6 @@ use crate::state::Timers;
 use crate::stats::{PlayerStats, player_stats};
 use crate::validate::{Validation, validate};
 use crate::webreplay::{Chunk, chunks};
-use ps_replay::ReplayReader;
 use ps_sim::level::Level;
 use ps_sim::sim::Sim;
 use ps_sim::{GameData, GameEvent};
@@ -154,14 +153,34 @@ pub fn match_id(replay: &[u8]) -> String {
     h.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether the file stops before its end. Version 2: no verified trailer
+/// (unfinished or damaged). Version 1 has no trailer at all: its checked
+/// frames must cover the file to its last byte.
+fn is_truncated(bytes: &[u8], status: ps_replay::Status) -> bool {
+    match status {
+        ps_replay::Status::Complete => false,
+        ps_replay::Status::Unfinished | ps_replay::Status::Corrupt => true,
+        ps_replay::Status::Legacy => {
+            let Ok(f) = ps_replay::ReplayFile::parse(bytes) else {
+                return true;
+            };
+            let head_end = f.header.as_ptr() as usize - bytes.as_ptr() as usize + f.header.len();
+            let frames: usize = f
+                .frames()
+                .map(|v| v.iter().map(|fr| 8 + fr.payload.len()).sum())
+                .unwrap_or(usize::MAX / 2);
+            head_end + frames != bytes.len()
+        }
+    }
+}
+
 pub fn analyze(
     data: Arc<GameData>,
     replay: &[u8],
     opts: Options,
 ) -> Result<Analysis, AnalyzeError> {
-    let mut r = ReplayReader::open(replay).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
-    let header: ReplayHeader =
-        ps_sim_net::proto::decode(&r.header).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
+    let rd = ps_sim_net::record::read_replay(replay).map_err(AnalyzeError::Replay)?;
+    let header: ReplayHeader = rd.header.clone();
     if header.data_fingerprint != data.fingerprint() {
         return Err(AnalyzeError::Fingerprint {
             recorded: header.data_fingerprint,
@@ -199,13 +218,16 @@ pub fn analyze(
         let (events, shots): (Vec<GameEvent>, _) = sim.drain();
         col.on_tick(sim, &events, &shots);
     };
-    while let Some(f) = r.next_frame() {
-        let frame: ReplayFrame =
-            ps_sim_net::proto::decode(&f).map_err(|e| AnalyzeError::Replay(e.to_string()))?;
+    // Native state hashes recorded by the server, checked after the frame's
+    // inputs are applied (as `record::play` does).
+    let mut state_checks = 0u32;
+    let mut state_mismatch: Option<u32> = None;
+    for (frame, recorded) in rd.frames.into_iter().zip(rd.states) {
+        let frame: ReplayFrame = frame;
         while sim.tick < frame.tick {
             step(&mut sim, &mut cmds, &mut col);
         }
-        if frame.inputs.is_empty() && frame.cmds.is_empty() {
+        if frame.inputs.is_empty() && frame.cmds.is_empty() && recorded.is_none() {
             continue;
         }
         for i in &frame.inputs {
@@ -214,6 +236,12 @@ pub fn analyze(
             }
             apply(&mut sim, i).map_err(AnalyzeError::Sim)?;
         }
+        if let Some(h) = recorded {
+            state_checks += 1;
+            if state_mismatch.is_none() && ps_sim_net::record::deep_state_hash(&sim) != h {
+                state_mismatch = Some(frame.tick);
+            }
+        }
         for (slot, c) in frame.cmds {
             if let Some(x) = cmds.get_mut(slot as usize) {
                 *x = Some(c);
@@ -221,7 +249,7 @@ pub fn analyze(
         }
         step(&mut sim, &mut cmds, &mut col);
     }
-    let truncated = r.truncated;
+    let truncated = is_truncated(replay, rd.status);
     let final_hash = state_hash(&sim);
     let log = col.finish(&sim);
     let score = sim.rules.scores;
@@ -255,7 +283,8 @@ pub fn analyze(
     };
     let chunks = chunks(&log);
     let clamped = chunks.iter().map(|c| c.clamped).sum();
-    let validation = validate(&log, &meta, clamped);
+    let mut validation = validate(&log, &meta, clamped);
+    validation.push_native_state(state_checks, state_mismatch);
     let stats = player_stats(&log);
     let coach = coaching(&log, &stats);
     let details = detail(&log, &stats, &prices);

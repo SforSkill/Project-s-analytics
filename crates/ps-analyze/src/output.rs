@@ -40,6 +40,7 @@ pub fn write_match(
     write(&dir.join("sightings.json"), &sightings)?;
     // Counterfactual retries of the human deaths (`whatif`): a second,
     // shorter pass on the replay. Bots-only matches have none.
+    let data_ref = data.clone();
     let w = ps_analytics::whatif::retries(data, replay, &a.log.players, &doc.kills)?;
     if !quiet {
         eprintln!(
@@ -51,6 +52,16 @@ pub fn write_match(
     }
     let whatif = serde_json::to_vec(&w).map_err(|e| e.to_string())?;
     write(&dir.join("whatif.json"), &whatif)?;
+    // Roles and training scenarios (phase 3), and the replay itself for the
+    // exact player of the website (ps-sim-wasm re-simulates it).
+    let digest = ps_replay::ReplayFile::parse(replay)
+        .ok()
+        .and_then(|f| f.digest)
+        .map(hex::encode);
+    let intel = ps_analytics::intelligence::of(&data_ref, a, digest.as_deref());
+    let intel_json = serde_json::to_vec(&intel).map_err(|e| e.to_string())?;
+    write(&dir.join("intelligence.json"), &intel_json)?;
+    write(&dir.join("replay.psrp"), replay)?;
     // The registry that defines the metrics of this output, beside the
     // match directories: the website reads it with the matches.
     write(&out.join("catalog.json"), &catalog_json()?)?;

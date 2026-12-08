@@ -398,6 +398,7 @@ fn meta_pools_explorer_balance_and_leaderboard() {
                 replay_sha256: String::new(),
                 ingested_unix: 0,
                 pipeline: String::new(),
+                signature: String::new(),
             });
             for p in &mut d.players {
                 p.info.bot = false;
