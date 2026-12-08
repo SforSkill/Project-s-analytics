@@ -171,7 +171,7 @@ pub fn death_positions(log: &MatchLog, info: &InfoIndex) -> Vec<DeathPosition> {
     out
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
     Aim,

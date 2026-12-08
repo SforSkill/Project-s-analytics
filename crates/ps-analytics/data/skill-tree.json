@@ -1,0 +1,419 @@
+{
+ "version": "1.0",
+ "skills": [
+  {
+   "id": "first_shot",
+   "category": "mechanical",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "aim.first_bullet_accuracy",
+     "better": "higher",
+     "thresholds": [
+      0.15,
+      0.22,
+      0.3,
+      0.38,
+      0.46
+     ],
+     "min_sample": 50
+    }
+   ],
+   "exercises": [
+    "academy.flick",
+    "academy.aim.static"
+   ],
+   "replay_tags": [
+    "aim"
+   ]
+  },
+  {
+   "id": "headshot_aim",
+   "category": "mechanical",
+   "requires": [
+    "first_shot"
+   ],
+   "metrics": [
+    {
+     "metric": "aim.head_hit_rate",
+     "better": "higher",
+     "thresholds": [
+      0.1,
+      0.16,
+      0.22,
+      0.3,
+      0.38
+     ],
+     "min_sample": 50
+    }
+   ],
+   "exercises": [
+    "academy.flick",
+    "academy.crosshair"
+   ],
+   "replay_tags": [
+    "aim"
+   ]
+  },
+  {
+   "id": "reaction",
+   "category": "mechanical",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "aim.time_to_shot",
+     "better": "lower",
+     "thresholds": [
+      700,
+      550,
+      420,
+      320,
+      250
+     ],
+     "min_sample": 20
+    }
+   ],
+   "exercises": [
+    "academy.flick",
+    "scenario.from_deaths:aim"
+   ],
+   "replay_tags": [
+    "aim",
+    "awareness"
+   ]
+  },
+  {
+   "id": "spray_control",
+   "category": "mechanical",
+   "requires": [
+    "first_shot"
+   ],
+   "metrics": [
+    {
+     "metric": "recoil.spray_accuracy",
+     "better": "higher",
+     "thresholds": [
+      0.1,
+      0.16,
+      0.22,
+      0.28,
+      0.35
+     ],
+     "min_sample": 40
+    }
+   ],
+   "exercises": [
+    "academy.recoil"
+   ],
+   "replay_tags": [
+    "recoil"
+   ]
+  },
+  {
+   "id": "counter_strafe",
+   "category": "mechanical",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "movement.counter_strafe_rate",
+     "better": "higher",
+     "thresholds": [
+      0.3,
+      0.45,
+      0.6,
+      0.75,
+      0.9
+     ],
+     "min_sample": 30
+    }
+   ],
+   "exercises": [
+    "academy.counter_strafe"
+   ],
+   "replay_tags": [
+    "movement"
+   ]
+  },
+  {
+   "id": "accurate_movement",
+   "category": "mechanical",
+   "requires": [
+    "counter_strafe"
+   ],
+   "metrics": [
+    {
+     "metric": "movement.accurate_speed_rate",
+     "better": "higher",
+     "thresholds": [
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9
+     ],
+     "min_sample": 100
+    }
+   ],
+   "exercises": [
+    "academy.movement",
+    "academy.counter_strafe"
+   ],
+   "replay_tags": [
+    "movement"
+   ]
+  },
+  {
+   "id": "crosshair_placement",
+   "category": "tactical",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "crosshair.error",
+     "better": "lower",
+     "thresholds": [
+      20.0,
+      15.0,
+      11.0,
+      8.0,
+      5.5
+     ],
+     "min_sample": 30
+    },
+    {
+     "metric": "crosshair.preaim_rate",
+     "better": "higher",
+     "thresholds": [
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6
+     ],
+     "min_sample": 30
+    }
+   ],
+   "exercises": [
+    "academy.crosshair",
+    "academy.map_explorer"
+   ],
+   "replay_tags": [
+    "placement",
+    "aim"
+   ]
+  },
+  {
+   "id": "duel_selection",
+   "category": "tactical",
+   "requires": [
+    "crosshair_placement"
+   ],
+   "metrics": [
+    {
+     "metric": "duels.seen_first_conversion",
+     "better": "higher",
+     "thresholds": [
+      0.4,
+      0.5,
+      0.58,
+      0.65,
+      0.72
+     ],
+     "min_sample": 20
+    }
+   ],
+   "exercises": [
+    "scenario.from_deaths:placement",
+    "scenario.from_deaths:decision"
+   ],
+   "replay_tags": [
+    "placement",
+    "decision"
+   ]
+  },
+  {
+   "id": "opening_duels",
+   "category": "tactical",
+   "requires": [
+    "first_shot"
+   ],
+   "metrics": [
+    {
+     "metric": "opening.success_rate",
+     "better": "higher",
+     "thresholds": [
+      0.35,
+      0.42,
+      0.5,
+      0.57,
+      0.64
+     ],
+     "min_sample": 10
+    }
+   ],
+   "exercises": [
+    "scenario.from_deaths:aim",
+    "academy.flick"
+   ],
+   "replay_tags": [
+    "entry",
+    "decision"
+   ]
+  },
+  {
+   "id": "economy",
+   "category": "tactical",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "economy.value_ratio",
+     "better": "higher",
+     "thresholds": [
+      0.6,
+      0.8,
+      1.0,
+      1.2,
+      1.4
+     ],
+     "min_sample": 10
+    }
+   ],
+   "exercises": [
+    "lab.routine"
+   ],
+   "replay_tags": [
+    "economy"
+   ]
+  },
+  {
+   "id": "utility_flash",
+   "category": "collective",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "utility.enemies_flashed_per_round",
+     "better": "higher",
+     "thresholds": [
+      0.1,
+      0.2,
+      0.32,
+      0.45,
+      0.6
+     ],
+     "min_sample": 20
+    },
+    {
+     "metric": "utility.teammates_flashed_per_round",
+     "better": "lower",
+     "thresholds": [
+      0.3,
+      0.2,
+      0.12,
+      0.07,
+      0.03
+     ],
+     "min_sample": 20
+    }
+   ],
+   "exercises": [
+    "academy.map_explorer",
+    "lineups"
+   ],
+   "replay_tags": [
+    "utility",
+    "support"
+   ]
+  },
+  {
+   "id": "trading",
+   "category": "collective",
+   "requires": [
+    "duel_selection"
+   ],
+   "metrics": [
+    {
+     "metric": "trading.trade_kills_per_round",
+     "better": "higher",
+     "thresholds": [
+      0.04,
+      0.07,
+      0.1,
+      0.13,
+      0.17
+     ],
+     "min_sample": 20
+    },
+    {
+     "metric": "trading.traded_death_rate",
+     "better": "higher",
+     "thresholds": [
+      0.1,
+      0.16,
+      0.22,
+      0.28,
+      0.35
+     ],
+     "min_sample": 15
+    }
+   ],
+   "exercises": [
+    "scenario.from_deaths:support"
+   ],
+   "replay_tags": [
+    "support",
+    "trader"
+   ]
+  },
+  {
+   "id": "consistency",
+   "category": "collective",
+   "requires": [
+    "trading"
+   ],
+   "metrics": [
+    {
+     "metric": "general.kast",
+     "better": "higher",
+     "thresholds": [
+      0.55,
+      0.62,
+      0.68,
+      0.74,
+      0.8
+     ],
+     "min_sample": 20
+    }
+   ],
+   "exercises": [
+    "training.plan"
+   ],
+   "replay_tags": [
+    "undetermined"
+   ]
+  },
+  {
+   "id": "discipline",
+   "category": "collective",
+   "requires": [],
+   "metrics": [
+    {
+     "metric": "general.team_damage_per_round",
+     "better": "lower",
+     "thresholds": [
+      12.0,
+      8.0,
+      5.0,
+      3.0,
+      1.5
+     ],
+     "min_sample": 20
+    }
+   ],
+   "exercises": [
+    "academy.crosshair"
+   ],
+   "replay_tags": [
+    "support"
+   ]
+  }
+ ]
+}

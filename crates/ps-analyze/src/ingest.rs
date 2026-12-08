@@ -36,7 +36,6 @@ use crate::output;
 use ps_analytics::identity::{IdentityDoc, MatchSource, Trust, resolve};
 use ps_analytics::model::ANALYSIS_VERSION;
 use ps_analytics::{Options, analyze};
-use ps_replay::ReplayReader;
 use ps_sim::GameData;
 use ps_sim_net::record::ReplayHeader;
 use serde::{Deserialize, Serialize};
@@ -71,6 +70,11 @@ pub struct Config {
     /// may be official.
     #[serde(default)]
     pub official_servers: Vec<String>,
+    /// Public Ed25519 keys (hex) of the servers' `replay_signing_key`, by
+    /// server id. A server listed here has official matches only when the
+    /// signature of the replay verifies.
+    #[serde(default)]
+    pub replay_keys: std::collections::BTreeMap<String, String>,
     #[serde(default = "default_min_age")]
     pub min_age_s: u64,
     #[serde(default = "default_max_bytes")]
@@ -360,11 +364,41 @@ impl DataSets {
     }
 }
 
-/// Step 2: a structural check before any analysis. `Err` = not a replay.
+/// Step 2: a structural check before any analysis. `Err` = not a replay,
+/// or a practice replay (Replay & Retry, branch, scenario): those carry an
+/// origin and never enter the match pool.
 pub fn validate(bytes: &[u8]) -> Result<ReplayHeader, String> {
-    let r = ReplayReader::open(bytes).map_err(|e| format!("replay invalide : {e}"))?;
-    ps_sim_net::proto::decode::<ReplayHeader>(&r.header)
-        .map_err(|e| format!("en-tête illisible : {e:?}"))
+    let f = ps_replay::ReplayFile::parse(bytes).map_err(|e| format!("replay invalide : {e}"))?;
+    let (header, origin) = ps_sim_net::record::decode_header(f.header)?;
+    if let Some(o) = origin {
+        return Err(format!(
+            "replay d'entraînement ({:?}, tick {} d'un autre replay) : jamais ingéré comme match",
+            o.kind, o.parent_tick
+        ));
+    }
+    Ok(header)
+}
+
+/// Signature state of a replay for `server_id` (see `MatchSource::signature`).
+pub fn signature_state(cfg: &Config, server_id: Option<&str>, bytes: &[u8]) -> &'static str {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    let Some(key_hex) = server_id.and_then(|s| cfg.replay_keys.get(s)) else {
+        return "no_key";
+    };
+    let Ok(f) = ps_replay::ReplayFile::parse(bytes) else {
+        return "invalid";
+    };
+    let (Some(digest), Some(sig)) = (f.digest, f.signature.as_ref()) else {
+        return "absent";
+    };
+    let key = hex::decode(key_hex.trim())
+        .ok()
+        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+        .and_then(|b| VerifyingKey::from_bytes(&b).ok());
+    match (key, Signature::from_slice(sig)) {
+        (Some(k), Ok(s)) if k.verify(&digest, &s).is_ok() => "verified",
+        _ => "invalid",
+    }
 }
 
 pub enum Outcome {
@@ -420,8 +454,10 @@ pub fn process(
         p.identity = Some(id);
     }
     let server_id = id_doc.as_ref().and_then(|d| d.server_id.clone());
+    let signature = signature_state(cfg, server_id.as_deref(), &bytes);
     let official = !test
         && !a.document.meta.bots_only
+        && matches!(signature, "verified" | "no_key")
         && server_id
             .as_ref()
             .is_some_and(|s| cfg.official_servers.iter().any(|o| o == s));
@@ -435,6 +471,7 @@ pub fn process(
         replay_sha256: sha.to_string(),
         ingested_unix: now,
         pipeline: PIPELINE.into(),
+        signature: signature.into(),
     });
     let features = ps_analytics::features::of(&a, &game, test || a.document.meta.bots_only);
     match output::write_match(&cfg.matches, game, &bytes, &a, true) {
@@ -604,11 +641,42 @@ mod tests {
             state: root.join("state.json"),
             data_dirs: vec![],
             official_servers: vec![],
+            replay_keys: Default::default(),
             min_age_s: 120,
             max_bytes: 1 << 20,
             sample_every: 4,
             models: None,
         }
+    }
+
+    #[test]
+    fn replay_signatures_are_checked_against_the_server_key() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let replay = |sign: Option<&SigningKey>| {
+            let mut w = ps_replay::ReplayWriter::new(Vec::new(), b"header").unwrap();
+            w.frame(0, b"frame").unwrap();
+            let digest = w.close().unwrap();
+            let sig = sign.map(|k| k.sign(&digest).to_bytes().to_vec());
+            w.finish(sig.as_deref()).unwrap();
+            w.into_inner()
+        };
+        let root = tmp("signature");
+        let mut c = cfg(&root);
+        let signed = replay(Some(&key));
+        // No key configured for the server: not checked.
+        assert_eq!(signature_state(&c, Some("s1"), &signed), "no_key");
+        c.replay_keys
+            .insert("s1".into(), hex::encode(key.verifying_key().to_bytes()));
+        assert_eq!(signature_state(&c, Some("s1"), &signed), "verified");
+        assert_eq!(signature_state(&c, Some("s1"), &replay(None)), "absent");
+        // Signed by another key, or altered after signing.
+        let other = replay(Some(&SigningKey::from_bytes(&[9u8; 32])));
+        assert_eq!(signature_state(&c, Some("s1"), &other), "invalid");
+        let mut altered = signed.clone();
+        let at = altered.len() / 3;
+        altered[at] ^= 1;
+        assert_ne!(signature_state(&c, Some("s1"), &altered), "verified");
     }
 
     #[test]

@@ -21,6 +21,17 @@ impl Validation {
         self.checks.iter().all(|c| c.ok)
     }
 
+    /// The re-simulation reached the native state the server recorded at
+    /// every checkpoint (replays written before PSRP v2 have none).
+    pub fn push_native_state(&mut self, checks: u32, mismatch: Option<u32>) {
+        let detail = match mismatch {
+            Some(t) => format!("re-simulated state differs from the server's at tick {t}"),
+            None if checks == 0 => "no native state hash in this replay (older recorder)".into(),
+            None => format!("{checks} native states reproduced exactly"),
+        };
+        self.push("native_state", mismatch.is_none(), detail);
+    }
+
     fn push(&mut self, name: &str, ok: bool, detail: String) {
         self.checks.push(Check {
             name: name.into(),

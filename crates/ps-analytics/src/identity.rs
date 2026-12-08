@@ -324,4 +324,8 @@ pub struct MatchSource {
     pub ingested_unix: u64,
     /// Name and version of the pipeline that produced this document.
     pub pipeline: String,
+    /// Ed25519 signature of the replay: `verified`, `invalid`, `absent`, or
+    /// `no_key` (no public key configured for the server).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signature: String,
 }
