@@ -27,7 +27,7 @@ ps-hitreg = { git = "https://github.com/SforSkill/Project-s-simulation", rev = "
 glam = { version = "0.33", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 ed25519-dalek = "3"
 hex = "0.4"
 thiserror = "2"
